@@ -25,12 +25,19 @@
         <p>{{ error }}</p>
         <el-button size="small" @click="load">重新加载</el-button>
       </div>
-      <iframe
-        v-else-if="kind === 'pdf'"
-        :src="blobUrl"
-        class="doc-preview-frame"
-        title="PDF 预览"
-      />
+      <template v-else-if="kind === 'pdf'">
+        <iframe
+          v-if="!mobile"
+          :src="blobUrl"
+          class="doc-preview-frame"
+          title="PDF 预览"
+        />
+        <div v-else class="doc-preview-state">
+          <p>手机无法内嵌显示 PDF，可新窗口打开或下载后用本地软件查看。</p>
+          <el-button type="primary" size="small" @click="openExternal">打开原文</el-button>
+          <el-button size="small" @click="download">下载原文</el-button>
+        </div>
+      </template>
       <div
         v-else-if="kind === 'markdown'"
         class="doc-preview-text answer-body"
@@ -134,6 +141,16 @@ async function load() {
     if (props.document?.id === currentId) {
       loading.value = false
     }
+  }
+}
+
+function openExternal() {
+  if (!blobUrl.value) {
+    return
+  }
+  const opened = window.open(blobUrl.value, '_blank')
+  if (!opened) {
+    download()
   }
 }
 
