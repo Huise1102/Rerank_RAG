@@ -1,5 +1,6 @@
 import Login from '../views/Login.vue'
 import WecomCallback from '../views/WecomCallback.vue'
+import Home from '../views/mobile/Home.vue'
 import Chat from '../views/Chat.vue'
 import Knowledge from '../views/mobile/Knowledge.vue'
 import MyFeedback from '../views/MyFeedback.vue'
@@ -11,8 +12,9 @@ const routes = [
   {
     path: '/',
     component: MobileLayout,
-    redirect: '/chat',
+    redirect: '/home',
     children: [
+      { path: 'home', name: 'mobile-home', component: Home, meta: { title: '首页' } },
       { path: 'chat', name: 'mobile-chat', component: Chat, meta: { title: '问答' } },
       {
         path: 'knowledge',
@@ -28,7 +30,7 @@ const routes = [
       }
     ]
   },
-  { path: '/:pathMatch(.*)*', redirect: '/chat' }
+  { path: '/:pathMatch(.*)*', redirect: '/home' }
 ]
 
 export default routes
