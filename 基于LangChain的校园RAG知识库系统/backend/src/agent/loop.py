@@ -176,7 +176,7 @@ async def run_agent(
     max_retrievals: int = 3,
     timeout_seconds: int = 90,
 ) -> AsyncIterator[dict]:
-    """执行深度问答决策循环，逐条产出轨迹与回答片段。"""
+    """执行智能问答决策循环，逐条产出轨迹与回答片段。"""
     intent, intent_ms, intent_source = await _classify_intent(model, state.question, history)
     state.intent = intent
     intent_step = {
@@ -230,7 +230,7 @@ async def run_agent(
                             if isinstance(raw_args, str):
                                 slot["args"] += raw_args
             except asyncio.TimeoutError:
-                state.failed = "深度问答超时"
+                state.failed = "智能问答超时"
                 break
             except Exception as exc:  # noqa: BLE001 —— 单轮模型调用失败交由外层兜底
                 state.failed = str(exc)
@@ -252,7 +252,7 @@ async def run_agent(
                     bound.ainvoke(state.messages), timeout=max(timeout_seconds, 5)
                 )
             except asyncio.TimeoutError:
-                state.failed = "深度问答超时"
+                state.failed = "智能问答超时"
                 break
             except Exception as exc:
                 state.failed = str(exc)
