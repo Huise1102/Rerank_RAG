@@ -1,0 +1,13 @@
+{
+  "appId": "cn.edu.school.rag",
+  "appName": "校问",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#ffffff"
+  }
+}
