@@ -1,0 +1,9 @@
+node_modules/
+www/
+.tooling/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.keystore
+*.apk
