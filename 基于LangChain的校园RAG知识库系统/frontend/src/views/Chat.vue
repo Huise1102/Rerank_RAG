@@ -21,22 +21,42 @@
     <div v-if="mobilePanelOpen" class="mobile-overlay" @click="mobilePanelOpen = false" />
 
     <section class="chat-main">
+      <div class="mobile-chat-header">
+        <button class="chat-icon-btn" type="button" aria-label="返回首页" @click="goHome">
+          <el-icon :size="20"><ArrowLeft /></el-icon>
+        </button>
+        <div class="chat-title">{{ activeTitle }}</div>
+        <div class="chat-header-actions">
+          <button class="chat-icon-btn" type="button" aria-label="历史会话" @click="mobilePanelOpen = true">
+            <el-icon :size="19"><Clock /></el-icon>
+          </button>
+          <button class="chat-icon-btn" type="button" aria-label="问答设置" @click="filterDrawer = true">
+            <el-icon :size="19"><Filter /></el-icon>
+          </button>
+          <button class="chat-icon-btn" type="button" aria-label="新对话" @click="newConversation">
+            <el-icon :size="19"><Plus /></el-icon>
+          </button>
+        </div>
+      </div>
       <div class="chat-toolbar">
         <el-button class="mobile-only" link @click="mobilePanelOpen = true">会话</el-button>
-        <el-select v-model="kbId" placeholder="选择知识库" style="width: 220px" :disabled="sending" @change="onKbChange">
-          <el-option v-for="kb in kbList" :key="kb.id" :label="kb.name" :value="kb.id" />
-        </el-select>
-        <el-select v-model="strategyId" placeholder="问答策略" style="width: 180px" :disabled="sending">
-          <el-option v-for="item in strategies" :key="item.id" :label="item.name" :value="item.id" />
-        </el-select>
-        <el-switch
-          v-if="deepAvailable"
-          v-model="deepMode"
-          active-text="深度问答"
-          :disabled="sending"
-        />
-        <el-tag v-if="currentStrategy" type="info">{{ currentStrategy.description }}</el-tag>
-        <span v-if="kbList.length === 0" class="muted">暂无可用的已发布知识库，请联系管理员</span>
+        <div class="toolbar-filters">
+          <el-select v-model="kbId" placeholder="选择知识库" style="width: 220px" :disabled="sending" @change="onKbChange">
+            <el-option v-for="kb in kbList" :key="kb.id" :label="kb.name" :value="kb.id" />
+          </el-select>
+          <el-select v-model="strategyId" placeholder="问答策略" style="width: 180px" :disabled="sending">
+            <el-option v-for="item in strategies" :key="item.id" :label="item.name" :value="item.id" />
+          </el-select>
+          <el-switch
+            v-if="deepAvailable"
+            v-model="deepMode"
+            active-text="智能问答"
+            :disabled="sending"
+          />
+          <el-tag v-if="currentStrategy" type="info">{{ currentStrategy.description }}</el-tag>
+          <span v-if="kbList.length === 0" class="muted">暂无可用的已发布知识库，请联系管理员</span>
+        </div>
+
         <el-button link style="margin-left: auto" @click="toggleDetail">
           {{ detailVisible ? '收起检索详情' : '检索详情' }}
         </el-button>
@@ -44,13 +64,14 @@
 
       <div ref="messageListRef" class="message-list" @scroll="onMessageScroll">
         <div v-if="messages.length === 0" class="empty-hint">
-          <p>请输入校园知识库相关问题</p>
-          <p class="muted">回答会标注引用来源，可点击「检索详情」查看召回过程</p>
+          <div class="empty-logo">校</div>
+          <p class="empty-title">你好，我是校问</p>
+          <p class="muted">校内制度、办事流程，都可以问我，回答会标注出处</p>
         </div>
         <div v-for="(message, index) in messages" :key="index" class="message" :class="message.role">
           <div v-if="message.role === 'assistant'" class="message-role">
             <span>回答</span>
-            <el-tag v-if="message.mode === 'deep'" size="small" type="warning">深度问答</el-tag>
+            <el-tag v-if="message.mode === 'deep'" size="small" type="warning">智能问答</el-tag>
             <el-tag v-if="message.cached" size="small" type="success">热点缓存</el-tag>
             <span v-if="message.agentStatus" class="muted agent-status">{{ message.agentStatus }}</span>
           </div>
@@ -134,22 +155,47 @@
       </div>
 
       <div class="chat-input">
-        <el-input
-          v-model="input"
-          type="textarea"
-          :rows="3"
-          maxlength="2000"
-          show-word-limit
-          placeholder="请输入问题，Enter 发送，Shift 加 Enter 换行"
-          :disabled="sending"
-          @keydown.enter="handleEnter"
-        />
-        <div class="chat-input-actions">
-          <span class="muted">回答仅依据知识库内容，未覆盖时会明确说明</span>
-          <div>
-            <el-button @click="openGeneralFeedback">疑难提交</el-button>
-            <el-button v-if="sending" type="danger" plain @click="stopGeneration">停止生成</el-button>
-            <el-button type="primary" :loading="sending" @click="send">发送</el-button>
+        <div class="composer">
+          <el-input
+            v-model="input"
+            type="textarea"
+            :autosize="{ minRows: isMobile ? 1 : 2, maxRows: 6 }"
+            maxlength="2000"
+            show-word-limit
+            placeholder="给校问发送消息"
+            :disabled="sending"
+            @keydown.enter="handleEnter"
+          />
+          <div class="composer-bar">
+            <div class="composer-chips">
+              <button
+                v-if="deepAvailable"
+                class="composer-chip"
+                :class="{ active: deepMode }"
+                type="button"
+                :disabled="sending"
+                @click="deepMode = !deepMode"
+              >
+                <el-icon :size="15"><Cpu /></el-icon>
+                <span>智能问答</span>
+              </button>
+              <button class="composer-chip" type="button" @click="openGeneralFeedback">
+                <el-icon :size="15"><Warning /></el-icon>
+                <span>疑难反馈</span>
+              </button>
+            </div>
+            <div class="composer-actions">
+              <button v-if="sending" class="composer-stop" type="button" @click="stopGeneration">停止</button>
+              <button
+                class="composer-send"
+                type="button"
+                aria-label="发送"
+                :disabled="sending || !input.trim()"
+                @click="send"
+              >
+                <el-icon :size="18"><Promotion /></el-icon>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -170,7 +216,7 @@
             <el-descriptions-item label="精排数量">{{ detail.reranked_hits }}</el-descriptions-item>
             <el-descriptions-item label="是否精排">{{ detail.rerank ? '是' : '否' }}</el-descriptions-item>
             <el-descriptions-item label="问答模式">
-              {{ detail.mode === 'deep' ? '深度问答' : '快速问答' }}
+              {{ detail.mode === 'deep' ? '智能问答' : '快速问答' }}
             </el-descriptions-item>
             <el-descriptions-item label="缓存命中">{{ detail.cache?.hit ? '是' : '否' }}</el-descriptions-item>
             <el-descriptions-item v-if="detail.cache?.hit" label="缓存匹配">
@@ -228,6 +274,30 @@
       <DecisionTrace v-if="traceMessage" :trace="traceMessage.trace" :rounds="traceMessage.rounds" />
     </el-drawer>
 
+    <el-drawer v-model="filterDrawer" title="问答设置" direction="btt" size="50%">
+      <div class="filter-panel">
+        <div class="filter-field">
+          <div class="filter-label">知识库</div>
+          <el-select v-model="kbId" placeholder="选择知识库" style="width: 100%" :disabled="sending" @change="onKbChange">
+            <el-option v-for="kb in kbList" :key="kb.id" :label="kb.name" :value="kb.id" />
+          </el-select>
+        </div>
+        <div class="filter-field">
+          <div class="filter-label">问答策略</div>
+          <el-select v-model="strategyId" placeholder="问答策略" style="width: 100%" :disabled="sending">
+            <el-option v-for="item in strategies" :key="item.id" :label="item.name" :value="item.id" />
+          </el-select>
+        </div>
+        <div v-if="deepAvailable" class="filter-switch">
+          <span>智能问答</span>
+          <el-switch v-model="deepMode" :disabled="sending" />
+        </div>
+      </div>
+      <el-button type="primary" style="width: 100%; margin-top: 12px" @click="filterDrawer = false">
+        完成
+      </el-button>
+    </el-drawer>
+
     <FeedbackDialog
       v-model="feedbackVisible"
       :message-id="feedbackTarget?.id || null"
@@ -239,9 +309,18 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete } from '@element-plus/icons-vue'
+import { Delete, Filter } from '@element-plus/icons-vue'
+import {
+  ArrowLeft,
+  Clock,
+  Cpu,
+  Plus,
+  Promotion,
+  Warning
+} from '@element-plus/icons-vue'
 import {
   createConversation,
   deleteConversation,
@@ -256,11 +335,14 @@ import AnswerContent from '../components/AnswerContent.vue'
 import DecisionTrace from '../components/DecisionTrace.vue'
 import FeedbackDialog from '../components/FeedbackDialog.vue'
 import { previewDocumentBlob, submitTransfer } from '../api/feedback'
+import { resolveApiBase, resetApiBase } from '../utils/server'
+import { loadToken } from '../utils/authStorage'
 
 const adminMode = import.meta.env.VITE_APP_MODE === 'admin'
 const appKey = adminMode ? 'admin' : 'user'
+const route = useRoute()
+const router = useRouter()
 const disclaimerText = '本回答由系统根据知识库自动生成，仅供参考，具体以正式文件为准。'
-const apiBase = import.meta.env.VITE_API_BASE_URL || '/api/v1'
 
 const conversations = ref([])
 const messages = ref([])
@@ -280,6 +362,7 @@ const detail = ref(null)
 const stickToBottom = ref(true)
 const showBackToBottom = ref(false)
 const mobilePanelOpen = ref(false)
+const filterDrawer = ref(false)
 const isMobile = ref(false)
 const citationDrawer = ref(false)
 const citationDetail = ref(null)
@@ -290,6 +373,9 @@ const traceDrawer = ref(false)
 const traceMessage = ref(null)
 
 const currentStrategy = computed(() => strategies.value.find((item) => item.id === strategyId.value))
+const activeTitle = computed(
+  () => conversations.value.find((item) => item.id === activeId.value)?.title || '校问'
+)
 
 function toggleCitations(message) {
   message.showCitations = !message.showCitations
@@ -480,6 +566,10 @@ function handleEnter(event) {
   send()
 }
 
+function goHome() {
+  router.push('/home')
+}
+
 async function send() {
   const question = input.value.trim()
   if (!question) {
@@ -516,10 +606,11 @@ async function send() {
   stickToBottom.value = true
   scrollToBottom(true)
 
-  const token = sessionStorage.getItem('token')
+  const token = loadToken()
   abortController.value = new AbortController()
   let response
   try {
+    const apiBase = await resolveApiBase()
     response = await fetch(`${apiBase}/chat/stream`, {
       method: 'POST',
       headers: {
@@ -538,6 +629,7 @@ async function send() {
     })
   } catch (error) {
     assistant.streaming = false
+    if (error?.name !== 'AbortError') resetApiBase()
     assistant.content = error?.name === 'AbortError' ? '已停止生成' : '无法连接后端服务，请稍后重试'
     sending.value = false
     abortController.value = null
@@ -711,18 +803,51 @@ async function toggleDetail() {
   }
 }
 
+let readyPromise = null
+let consuming = false
+
+function ensureReady() {
+  if (!readyPromise) {
+    readyPromise = (async () => {
+      await loadBaseData()
+      await loadConversations()
+      if (conversations.value.length > 0 && !activeId.value) {
+        await openConversation(conversations.value[0].id)
+      }
+    })()
+  }
+  return readyPromise
+}
+
+async function consumePendingQuestion() {
+  const question = String(route.query.q || '').trim()
+  if (!question || consuming) return
+  consuming = true
+  try {
+    await ensureReady()
+    const query = { ...route.query }
+    delete query.q
+    await router.replace({ path: route.path, query })
+    input.value = question
+    await send()
+  } finally {
+    consuming = false
+  }
+}
+
 onMounted(async () => {
   updateViewport()
   window.addEventListener('resize', updateViewport)
   try {
-    await loadBaseData()
-    await loadConversations()
-    if (conversations.value.length > 0) {
-      await openConversation(conversations.value[0].id)
-    }
+    await ensureReady()
+    await consumePendingQuestion()
   } catch {
     ElMessage.error('加载基础数据失败')
   }
+})
+
+onActivated(() => {
+  consumePendingQuestion().catch(() => ElMessage.error('加载基础数据失败'))
 })
 
 onUnmounted(() => {
