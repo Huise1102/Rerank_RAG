@@ -39,7 +39,7 @@ const routes = [
       { path: 'dashboard', name: 'admin-dashboard', component: Dashboard, meta: { title: '运营看板' } },
       { path: 'gaps', name: 'admin-gaps', component: KnowledgeGaps, meta: { title: '知识缺口' } },
       { path: 'cache', name: 'admin-cache', component: CacheAdmin, meta: { title: '热点缓存' } },
-      { path: 'agent', name: 'admin-agent', component: AgentSettings, meta: { title: '深度问答' } }
+      { path: 'agent', name: 'admin-agent', component: AgentSettings, meta: { title: '智能问答' } }
     ]
   },
   { path: '/:pathMatch(.*)*', redirect: '/chat' }
