@@ -22,7 +22,7 @@
         <el-menu-item index="/gaps">知识缺口</el-menu-item>
         <el-menu-item index="/evaluation">评估回归</el-menu-item>
         <el-menu-item v-if="auth.isAdmin" index="/cache">热点缓存</el-menu-item>
-        <el-menu-item v-if="auth.isAdmin" index="/agent">深度问答</el-menu-item>
+        <el-menu-item v-if="auth.isAdmin" index="/agent">智能问答</el-menu-item>
         <el-menu-item v-if="auth.isAdmin" index="/users">用户权限</el-menu-item>
         <el-menu-item v-if="auth.isAdmin" index="/departments">部门管理</el-menu-item>
         <el-menu-item v-if="auth.isAdmin" index="/logs">系统日志</el-menu-item>
