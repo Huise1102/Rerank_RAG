@@ -268,11 +268,11 @@ async def prepare_chat(db: AsyncSession, user: User, payload: ChatRequest) -> Ch
 
 
 async def prepare_deep_chat(db: AsyncSession, user: User, payload: ChatRequest) -> ChatContext:
-    """准备深度问答上下文，检索交给 Agent 循环执行。"""
+    """准备智能问答上下文，检索交给 Agent 循环执行。"""
     agent_settings = await get_agent_settings(db)
     kb = await _resolve_chat_kb(db, payload.kb_id, user)
     if not deep_allowed(agent_settings, user, kb.id):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="当前知识库未开放深度问答")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="当前知识库未开放智能问答")
     model_config = await get_model_config(db)
     if not llm_available(model_config):
         raise HTTPException(
