@@ -5,7 +5,7 @@
     </div>
 
     <el-alert
-      title="深度问答默认关闭，按知识库与角色白名单开放，最多三轮决策，每次检索仍受权限与版本过滤约束"
+      title="智能问答默认关闭，按知识库与角色白名单开放，最多三轮决策，每次检索仍受权限与版本过滤约束"
       type="info"
       :closable="false"
       style="margin-bottom: 12px"
@@ -53,9 +53,9 @@
         <div class="panel-title">运行说明</div>
       </div>
       <ul class="muted" style="line-height: 1.9; margin: 0; padding-left: 20px">
-        <li>深度问答不进入热点缓存，回答与轨迹单独落库。</li>
+        <li>智能问答不进入热点缓存，回答与轨迹单独落库。</li>
         <li>模型不可用、超时或循环异常时自动回退快速问答，引用口径保持一致。</li>
-        <li>用户端只在当前知识库开放且角色命中白名单时显示深度问答开关。</li>
+        <li>用户端只在当前知识库开放且角色命中白名单时显示智能问答开关。</li>
       </ul>
     </section>
   </div>
@@ -90,7 +90,7 @@ async function load() {
       timeout_seconds: Number(data.timeout_seconds || 90)
     })
   } catch (error) {
-    ElMessage.error(error?.response?.data?.detail || '深度问答设置加载失败')
+    ElMessage.error(error?.response?.data?.detail || '智能问答设置加载失败')
   }
 }
 
@@ -98,7 +98,7 @@ async function save() {
   saving.value = true
   try {
     await updateAgentSettings({ ...form })
-    ElMessage.success('深度问答设置已保存')
+    ElMessage.success('智能问答设置已保存')
     await load()
   } catch (error) {
     ElMessage.error(error?.response?.data?.detail || '保存失败')
