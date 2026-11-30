@@ -8,7 +8,7 @@ from src.db.models import AuditLog, KnowledgeBase, User
 from src.db.session import get_db
 from src.services.agent_settings import get_agent_settings, update_agent_settings
 
-router = APIRouter(prefix="/admin/agent", tags=["深度问答"])
+router = APIRouter(prefix="/admin/agent", tags=["智能问答"])
 VALID_ROLES = {"admin", "dept_admin", "staff", "student"}
 
 
@@ -64,7 +64,7 @@ async def write_agent_settings(
             target_type="system_setting",
             target_id="agent_settings",
             detail=(
-                f"深度问答开关 {settings['enabled']}，"
+                f"智能问答开关 {settings['enabled']}，"
                 f"知识库 {settings['kb_ids'] or '全部'}，角色 {settings['roles']}"
             ),
         )
