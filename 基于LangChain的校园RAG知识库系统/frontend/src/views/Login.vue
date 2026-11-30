@@ -1,8 +1,8 @@
 <template>
   <div class="login-page">
     <div class="login-card">
-      <div class="login-title">校园 RAG 知识库系统</div>
-      <div class="login-subtitle">{{ modeLabel }}</div>
+      <div class="login-title">{{ mobileMode ? '校问' : '校园 RAG 知识库系统' }}</div>
+      <div class="login-subtitle">{{ mobileMode ? '校园制度，一问便知' : modeLabel }}</div>
       <el-alert
         v-if="errorMessage"
         :title="errorMessage"
@@ -27,6 +27,10 @@
         </el-form-item>
         <el-button type="primary" style="width: 100%" :loading="loading" @click="submit">登录</el-button>
       </el-form>
+      <div class="server-line">
+        <span>服务器：{{ serverLabel }}</span>
+        <el-button link type="primary" size="small" @click="openServerDialog">修改</el-button>
+      </div>
       <template v-if="wecomEnabled">
         <el-divider>或</el-divider>
         <el-button
@@ -72,6 +76,22 @@
         <el-button type="primary" :loading="changing" @click="changePassword">保存并进入系统</el-button>
       </template>
     </el-dialog>
+    <el-dialog
+      v-model="serverDialog"
+      title="服务器地址"
+      width="420px"
+    >
+      <el-form label-position="top">
+        <el-form-item label="后端地址">
+          <el-input v-model="serverInput" placeholder="例如 192.168.0.103:8004" clearable />
+        </el-form-item>
+        <div class="muted">选择「自动检测」时会依次尝试校内网络与手机热点的已知地址。</div>
+      </el-form>
+      <template #footer>
+        <el-button :loading="serverSaving" @click="useAutoServer">自动检测</el-button>
+        <el-button type="primary" :loading="serverSaving" @click="saveServer">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -87,6 +107,13 @@ import {
   getWecomAuthorizeUrl
 } from '../api/auth'
 import { useAuthStore } from '../stores/auth'
+import {
+  getServerLabel,
+  getStoredApiBase,
+  resolveApiBase,
+  saveServerOverride,
+  clearServerOverride
+} from '../utils/server'
 
 const router = useRouter()
 const route = useRoute()
@@ -103,6 +130,10 @@ const changing = ref(false)
 const passwordForm = reactive({ newPassword: '', confirm: '' })
 const wecomEnabled = ref(false)
 const wecomLoading = ref(false)
+const serverDialog = ref(false)
+const serverSaving = ref(false)
+const serverInput = ref('')
+const serverLabel = ref(getServerLabel())
 const showQrEntry = !adminMode && !mobileMode
 const isLoopbackHost = ['localhost', '127.0.0.1'].includes(window.location.hostname)
 const mobileUrl = showQrEntry ? resolveMobileUrl() : ''
@@ -118,6 +149,11 @@ function resolveMobileUrl() {
 }
 
 onMounted(async () => {
+  if (!getStoredApiBase()) {
+    resolveApiBase().then((base) => {
+      serverLabel.value = `${base.replace(/\/api\/v1$/, '')}（自动）`
+    })
+  }
   if (showQrEntry && mobileUrl) {
     QRCode.toDataURL(mobileUrl, {
       width: 168,
@@ -170,7 +206,7 @@ async function submit() {
     await enter()
   } catch (error) {
     if (!error.response) {
-      errorMessage.value = '无法连接后端服务，请确认后端已启动'
+      errorMessage.value = '无法连接后端服务，请确认后端已启动，或点击下方「修改」切换服务器地址'
       return
     }
     const status = error.response.status
@@ -228,13 +264,54 @@ async function changePassword() {
 
 async function enter() {
   const redirect = route.query.redirect
-  await router.replace(typeof redirect === 'string' ? redirect : '/chat')
+  if (typeof redirect === 'string') {
+    await router.replace(redirect)
+    return
+  }
+  await router.replace(mobileMode ? '/home' : '/chat')
+}
+
+function openServerDialog() {
+  serverInput.value = getStoredApiBase().replace(/\/api\/v1$/, '')
+  serverDialog.value = true
+}
+
+async function saveServer() {
+  serverSaving.value = true
+  try {
+    const apiBase = await saveServerOverride(serverInput.value)
+    serverLabel.value = apiBase.replace(/\/api\/v1$/, '')
+    serverDialog.value = false
+    ElMessage.success('服务器地址已保存')
+  } catch (error) {
+    ElMessage.error(error.message || '保存失败')
+  } finally {
+    serverSaving.value = false
+  }
+}
+
+function useAutoServer() {
+  clearServerOverride()
+  serverInput.value = ''
+  serverLabel.value = getServerLabel()
+  serverDialog.value = false
+  ElMessage.success('已切换为自动检测')
 }
 </script>
 
 <style scoped>
 .login-error {
   margin-bottom: 16px;
+}
+
+.server-line {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #909399;
 }
 
 .mobile-entry {
