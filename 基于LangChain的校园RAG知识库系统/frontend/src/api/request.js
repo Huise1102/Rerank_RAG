@@ -1,13 +1,16 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+import { resolveApiBase, resetApiBase } from '../utils/server'
+import { clearAuth, loadToken } from '../utils/authStorage'
 
 const request = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
   timeout: 60000
 })
 
-request.interceptors.request.use((config) => {
-  const token = sessionStorage.getItem('token')
+request.interceptors.request.use(async (config) => {
+  config.baseURL = await resolveApiBase()
+  const token = loadToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
@@ -17,12 +20,12 @@ request.interceptors.request.use((config) => {
 request.interceptors.response.use(
   (response) => response.data,
   (error) => {
+    if (!error.response) resetApiBase()
     const status = error.response?.status
     const detail = error.response?.data?.detail
     const isLoginRequest = String(error.config?.url || '').includes('/auth/login')
     if (status === 401) {
-      sessionStorage.removeItem('token')
-      sessionStorage.removeItem('user')
+      clearAuth()
       if (window.location.pathname !== '/login') {
         window.location.href = '/login'
       }
