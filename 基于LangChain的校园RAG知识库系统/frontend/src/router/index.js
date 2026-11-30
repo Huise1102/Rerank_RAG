@@ -4,6 +4,7 @@ import { useAuthStore } from '../stores/auth'
 import routes from '@app-routes'
 
 const adminMode = import.meta.env.VITE_APP_MODE === 'admin'
+const mobileMode = import.meta.env.VITE_APP_MODE === 'mobile'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -14,7 +15,7 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore()
   if (to.path === '/login') {
     if (auth.token && auth.user) {
-      return { path: '/chat' }
+      return { path: mobileMode ? '/home' : '/chat' }
     }
     return true
   }
