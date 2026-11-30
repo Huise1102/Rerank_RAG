@@ -1,10 +1,11 @@
 import { defineStore } from 'pinia'
 import { getMe } from '../api/auth'
+import { clearAuth, loadToken, loadUser, saveAuth, saveUser } from '../utils/authStorage'
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
-    token: sessionStorage.getItem('token') || '',
-    user: JSON.parse(sessionStorage.getItem('user') || 'null')
+    token: loadToken(),
+    user: loadUser()
   }),
   getters: {
     isAdmin: (state) => state.user?.role === 'admin',
@@ -14,19 +15,17 @@ export const useAuthStore = defineStore('auth', {
     setAuth(token, user) {
       this.token = token
       this.user = user
-      sessionStorage.setItem('token', token)
-      sessionStorage.setItem('user', JSON.stringify(user))
+      saveAuth(token, user)
     },
     clear() {
       this.token = ''
       this.user = null
-      sessionStorage.removeItem('token')
-      sessionStorage.removeItem('user')
+      clearAuth()
     },
     async refresh() {
       const user = await getMe()
       this.user = user
-      sessionStorage.setItem('user', JSON.stringify(user))
+      saveUser(user)
       return user
     }
   }
