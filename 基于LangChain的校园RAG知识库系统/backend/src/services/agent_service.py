@@ -34,13 +34,13 @@ def _document_details(documents: list) -> list[dict]:
 
 
 async def _fallback_fast(context: ChatContext) -> AsyncIterator[dict]:
-    """深度问答不可用或失败时退回固定管道，保持引用口径一致。"""
-    yield {"type": "step", "step": {"round": 0, "action": "fallback", "note": "深度问答失败，回退快速问答"}}
+    """智能问答不可用或失败时退回固定管道，保持引用口径一致。"""
+    yield {"type": "step", "step": {"round": 0, "action": "fallback", "note": "智能问答失败，回退快速问答"}}
     try:
         bundle = build_retriever(context.kb.id, context.strategy, context.scope)
         documents = await bundle.retriever.ainvoke(context.question)
     except Exception as exc:
-        logger.warning("深度问答回退检索失败：%s", exc)
+        logger.warning("智能问答回退检索失败：%s", exc)
         context.documents = []
         context.citations = []
         yield {"type": "delta", "content": REFUSAL}
@@ -68,7 +68,7 @@ async def _fallback_fast(context: ChatContext) -> AsyncIterator[dict]:
                 parts.append(text)
                 yield {"type": "delta", "content": text}
     except Exception as exc:
-        logger.warning("深度问答回退生成失败：%s", exc)
+        logger.warning("智能问答回退生成失败：%s", exc)
     answer = "".join(parts).strip()
     if not answer:
         yield {"type": "delta", "content": REFUSAL}
@@ -113,7 +113,7 @@ async def stream_deep_answer(context: ChatContext, user) -> AsyncIterator[str]:
                 yield _sse("citations", {"citations": event.get("citations", [])})
     except Exception as exc:
         failed = str(exc)
-        logger.warning("深度问答执行失败：%s", exc)
+        logger.warning("智能问答执行失败：%s", exc)
 
     if not state.final_answer:
         parts: list[str] = []
