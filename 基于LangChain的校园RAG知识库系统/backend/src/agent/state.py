@@ -8,7 +8,7 @@ from src.retrieval.scope import RetrievalScope
 
 @dataclass
 class AgentState:
-    """深度问答一次请求的可变状态。"""
+    """智能问答一次请求的可变状态。"""
 
     question: str
     kb_id: int
