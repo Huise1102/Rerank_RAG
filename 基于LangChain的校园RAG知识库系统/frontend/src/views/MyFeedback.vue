@@ -1,10 +1,10 @@
 <template>
-  <div class="page" style="height: 100%; overflow-y: auto">
+  <div class="page" style="height: 100%; overflow-y: auto; padding-top: calc(12px + env(safe-area-inset-top))">
     <div class="page-header">
       <div class="page-title">我的反馈</div>
       <el-button @click="load">刷新</el-button>
     </div>
-    <el-table :data="items" size="small" border>
+    <el-table class="feedback-table" :data="items" size="small" border>
       <el-table-column prop="ticket_no" label="工单号" width="190" />
       <el-table-column label="来源" width="90">
         <template #default="{ row }">
@@ -29,9 +29,28 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <div class="feedback-cards">
+      <button v-for="row in items" :key="row.id" class="feedback-card" type="button" @click="showDetail(row)">
+        <div class="fc-head">
+          <el-tag size="small" :type="row.kind === 'transfer' ? 'warning' : 'info'">
+            {{ row.kind === 'transfer' ? '转人工' : '反馈' }}
+          </el-tag>
+          <el-tag size="small" :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
+          <span class="fc-time">{{ formatTime(row.created_at) }}</span>
+        </div>
+        <div class="fc-type">{{ row.feedback_type }}</div>
+        <div class="fc-desc">{{ row.description }}</div>
+        <div class="fc-foot">
+          <span>{{ row.ticket_no }}</span>
+          <span class="fc-more">查看 ›</span>
+        </div>
+      </button>
+    </div>
+
     <div v-if="items.length === 0" class="empty-hint">暂无反馈记录</div>
 
-    <el-dialog v-model="detailVisible" title="反馈详情" width="680px">
+    <el-dialog v-model="detailVisible" title="反馈详情" width="min(680px, 92%)">
       <div v-if="detail">
         <el-descriptions :column="2" border size="small">
           <el-descriptions-item label="工单号">{{ detail.ticket_no }}</el-descriptions-item>
@@ -108,5 +127,79 @@ onActivated(load)
   border-radius: 6px;
   white-space: pre-wrap;
   line-height: 1.7;
+}
+
+.feedback-cards {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .feedback-table {
+    display: none;
+  }
+
+  .feedback-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-bottom: 16px;
+  }
+
+  .feedback-card {
+    width: 100%;
+    text-align: left;
+    background: #fff;
+    border: 1px solid #e6edf7;
+    border-radius: 14px;
+    padding: 14px;
+    cursor: pointer;
+  }
+
+  .feedback-card:active {
+    background: #f7faff;
+  }
+
+  .fc-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .fc-time {
+    margin-left: auto;
+    font-size: 12px;
+    color: #9aa4b0;
+  }
+
+  .fc-type {
+    margin-top: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    color: #1f2d3d;
+  }
+
+  .fc-desc {
+    margin-top: 6px;
+    font-size: 13px;
+    color: #5b6673;
+    line-height: 1.6;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .fc-foot {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #9aa4b0;
+  }
+
+  .fc-more {
+    color: #1f6fd0;
+  }
 }
 </style>
