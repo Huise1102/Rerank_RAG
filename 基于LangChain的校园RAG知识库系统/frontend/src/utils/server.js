@@ -49,6 +49,13 @@ export function getServerLabel() {
 function candidateOrigins() {
   const list = []
   if (ENV_BASE && ENV_BASE.startsWith('http')) list.push(toOrigin(ENV_BASE))
+  if (typeof window !== 'undefined') {
+    const { protocol, hostname } = window.location
+    if ((protocol === 'http:' || protocol === 'https:') && hostname) {
+      list.push(`${protocol}//${hostname}:8004`)
+    }
+  }
+  list.push('http://127.0.0.1:8004')
   list.push(...FALLBACK_ORIGINS)
   return [...new Set(list.filter(Boolean))]
 }
@@ -71,7 +78,10 @@ async function probeOrigin(origin) {
 
 export async function resolveApiBase() {
   const stored = getStoredApiBase()
-  if (stored) return stored
+  if (stored) {
+    if (await probeOrigin(originOf(stored))) return stored
+    localStorage.removeItem(STORAGE_KEY)
+  }
   if (cachedBase && Date.now() - cachedAt < CACHE_TTL) return cachedBase
 
   const origins = candidateOrigins()
