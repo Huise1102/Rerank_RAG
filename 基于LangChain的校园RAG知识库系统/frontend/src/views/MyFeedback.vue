@@ -1,34 +1,39 @@
 <template>
   <div class="page" style="height: 100%; overflow-y: auto; padding-top: calc(12px + env(safe-area-inset-top))">
     <div class="page-header">
-      <div class="page-title">我的反馈</div>
-      <el-button @click="load">刷新</el-button>
+      <div>
+        <div class="page-title">我的反馈</div>
+        <p class="page-sub">查看疑难提交与转人工工单的处理进度，1 个工作日内首次响应。</p>
+      </div>
+      <el-button plain @click="load">刷新</el-button>
     </div>
-    <el-table class="feedback-table" :data="items" size="small" border>
-      <el-table-column prop="ticket_no" label="工单号" width="190" />
-      <el-table-column label="来源" width="90">
-        <template #default="{ row }">
-          <el-tag size="small" :type="row.kind === 'transfer' ? 'warning' : 'info'">
-            {{ row.kind === 'transfer' ? '转人工' : '反馈' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="feedback_type" label="类型" width="140" />
-      <el-table-column prop="description" label="问题描述" show-overflow-tooltip />
-      <el-table-column label="状态" width="100">
-        <template #default="{ row }">
-          <el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="created_at" label="提交时间" width="180">
-        <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
-      </el-table-column>
-      <el-table-column label="操作" width="100">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="showDetail(row)">查看</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <section class="feedback-panel">
+      <el-table class="feedback-table" :data="items" size="small" border>
+        <el-table-column prop="ticket_no" label="工单号" width="190" />
+        <el-table-column label="来源" width="90">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.kind === 'transfer' ? 'warning' : 'info'">
+              {{ row.kind === 'transfer' ? '转人工' : '反馈' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="feedback_type" label="类型" width="140" />
+        <el-table-column prop="description" label="问题描述" show-overflow-tooltip />
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="created_at" label="提交时间" width="180">
+          <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="100">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="showDetail(row)">查看</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
 
     <div class="feedback-cards">
       <button v-for="row in items" :key="row.id" class="feedback-card" type="button" @click="showDetail(row)">
@@ -121,6 +126,47 @@ onActivated(load)
 </script>
 
 <style scoped>
+.page {
+  background: linear-gradient(180deg, #eef4ff 0%, #f7f9fc 280px, #f7f9fc 100%);
+}
+
+.page .page-title {
+  font-size: 22px;
+  color: #1f2d3d;
+}
+
+.page-sub {
+  margin: 6px 0 0;
+  color: #8a94a0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@media (min-width: 768px) {
+  .feedback-panel {
+    padding: 4px;
+    border: 1px solid #eef2f8;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 4px 18px rgba(31, 59, 115, 0.05);
+    overflow: hidden;
+  }
+
+  .feedback-table :deep(.el-table__header th.el-table__cell) {
+    background: #f7f9fc;
+    color: #7a8797;
+    font-weight: 500;
+  }
+
+  .feedback-table :deep(.el-table__cell) {
+    padding: 9px 0;
+  }
+
+  .feedback-table :deep(.el-table__row:hover > td.el-table__cell) {
+    background: #f7faff;
+  }
+}
+
 .detail-text {
   background: #f7f8fa;
   padding: 10px 12px;
