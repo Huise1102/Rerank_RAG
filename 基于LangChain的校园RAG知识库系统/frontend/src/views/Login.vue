@@ -1,8 +1,8 @@
 <template>
   <div class="login-page">
     <div class="login-card">
-      <div class="login-title">{{ mobileMode ? '校问' : '校园 RAG 知识库系统' }}</div>
-      <div class="login-subtitle">{{ mobileMode ? '校园制度，一问便知' : modeLabel }}</div>
+      <div class="login-title">{{ adminMode ? '校园 RAG 知识库系统' : '校问' }}</div>
+      <div class="login-subtitle">{{ adminMode ? modeLabel : '校园制度，一问便知' }}</div>
       <el-alert
         v-if="errorMessage"
         :title="errorMessage"
