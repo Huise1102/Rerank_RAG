@@ -937,4 +937,133 @@ onUnmounted(() => {
 .citation-clickable:hover {
   border-color: #1f6fd0;
 }
+
+/* PC 端布局：对话内容居中收窄，视觉与移动端保持一致 */
+@media (min-width: 768px) {
+  .conversation-panel {
+    width: 248px;
+    border-right: 1px solid rgba(31, 59, 115, 0.08);
+    background: rgba(255, 255, 255, 0.72);
+  }
+
+  .conversation-header {
+    padding: 16px 14px 12px;
+    border-bottom: none;
+  }
+
+  .conversation-list {
+    padding: 4px 10px 14px;
+  }
+
+  .conversation-item {
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+
+  .conversation-item.active {
+    background: #e8f1ff;
+    color: #1f6fd0;
+    font-weight: 600;
+  }
+
+  .chat-main {
+    background: linear-gradient(180deg, #eef4ff 0%, #f7f9fc 46%, #f7f9fc 100%);
+  }
+
+  .chat-toolbar {
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 16px 24px 6px;
+    background: transparent;
+    border-bottom: none;
+    gap: 10px;
+  }
+
+  .message-list {
+    padding: 12px 24px 0;
+  }
+
+  .message-list > .message,
+  .message-list > .empty-hint {
+    width: 100%;
+    max-width: 912px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .message {
+    margin-bottom: 26px;
+  }
+
+  .message-role {
+    margin-bottom: 8px;
+  }
+
+  .empty-hint {
+    margin-top: 14vh;
+  }
+
+  .empty-logo {
+    border-radius: 22px;
+    background: linear-gradient(135deg, #3a7bc8, #1f3b73);
+  }
+
+  .bubble {
+    max-width: 82%;
+    border-radius: 16px;
+    box-shadow: 0 2px 12px rgba(31, 59, 115, 0.06);
+  }
+
+  .bubble-assistant {
+    max-width: 100%;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .message.user .bubble {
+    border-radius: 18px 18px 6px 18px;
+    padding: 12px 16px;
+  }
+
+  .citation-card {
+    border: 1px solid #e6edf7;
+    border-left: 3px solid #7aa7e0;
+    border-radius: 10px;
+    background: #fff;
+    padding: 10px 14px;
+  }
+
+  .chat-input {
+    padding: 8px 24px 20px;
+    background: transparent;
+  }
+
+  .composer {
+    max-width: 912px;
+    margin: 0 auto;
+    padding: 10px 12px 10px 16px;
+    border-color: #e2ebf7;
+    border-radius: 22px;
+    box-shadow: 0 10px 30px rgba(31, 59, 115, 0.1);
+  }
+
+  .composer-send {
+    width: 40px;
+    height: 40px;
+  }
+
+  .back-to-bottom {
+    position: sticky;
+    bottom: 16px;
+    float: none;
+    display: flex;
+    margin: -8px auto 0;
+  }
+
+  .detail-panel {
+    border-left: 1px solid rgba(31, 59, 115, 0.08);
+    box-shadow: -8px 0 24px rgba(31, 59, 115, 0.05);
+  }
+}
 </style>
