@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator
 
@@ -80,12 +81,13 @@ async def _classify_intent(model, question: str, history: list | None) -> tuple[
         response = await asyncio.wait_for(
             bound.ainvoke(messages), timeout=INTENT_TIMEOUT_SECONDS
         )
-        label = str(getattr(response, "content", "") or "").strip().upper()
+        raw = str(getattr(response, "content", "") or "")
+        label = re.sub(r"<think>.*?</think>", "", raw, flags=re.S | re.I).strip().upper()
         if not label:
             logger.warning("意图识别返回空内容，回落为知识库问答")
             source = "fallback"
             intent = "kb"
-        elif label.startswith("CHAT") or label.startswith("正常交流") or label.startswith("闲聊"):
+        elif "CHAT" in label or "正常交流" in label or "闲聊" in label:
             intent = "chat"
         else:
             intent = "kb"
