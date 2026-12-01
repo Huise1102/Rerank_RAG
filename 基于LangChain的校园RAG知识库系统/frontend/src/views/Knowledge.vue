@@ -14,11 +14,18 @@
     </div>
 
     <section class="kb-intro-card">
-      <div class="kb-intro-icon">
-        <el-icon :size="24"><Collection /></el-icon>
-      </div>
-      <div class="kb-intro-main">
-        <h2>知识库介绍</h2>
+      <button class="kb-intro-toggle" type="button" @click="introOpen = !introOpen">
+        <span class="kb-intro-icon">
+          <el-icon :size="20"><Collection /></el-icon>
+        </span>
+        <span class="kb-intro-title">知识库介绍</span>
+        <span class="kb-intro-hint">{{ introOpen ? '收起' : '展开了解检索与出处机制' }}</span>
+        <el-icon class="kb-intro-chevron" :size="14">
+          <ArrowUp v-if="introOpen" />
+          <ArrowDown v-else />
+        </el-icon>
+      </button>
+      <div v-show="introOpen" class="kb-intro-main">
         <p>
           知识库是问答系统回答问题的权威依据。各部门上传制度文件后，系统会自动解析正文、按条款或长度切分，
           并建立向量索引与关键词索引；提问时先检索相关片段，再经过融合与精排选出最相关的内容，最终给出带原文出处的回答。
@@ -199,9 +206,9 @@
 </template>
 
 <script setup>
-import { onActivated } from 'vue'
+import { onActivated, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ChatDotRound, Collection } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowUp, ChatDotRound, Collection } from '@element-plus/icons-vue'
 import DocumentPreviewDialog from '../components/DocumentPreviewDialog.vue'
 import {
   formatDate,
@@ -213,6 +220,7 @@ import {
 } from '../composables/useKnowledgeBase'
 
 const router = useRouter()
+const introOpen = ref(false)
 const {
   kbs,
   activeKbId,
@@ -239,6 +247,8 @@ onActivated(load)
 .kb-page {
   height: 100%;
   overflow-y: auto;
+  padding: 22px 28px 32px;
+  background: linear-gradient(180deg, #eef4ff 0%, #f7f9fc 320px, #f7f9fc 100%);
 }
 
 .kb-page-head {
@@ -246,47 +256,72 @@ onActivated(load)
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
+}
+
+.kb-page-head .page-title {
+  font-size: 22px;
+  color: #1f2d3d;
 }
 
 .kb-page-sub {
   margin: 6px 0 0;
-  color: #909399;
+  color: #8a94a0;
   font-size: 13px;
   line-height: 1.6;
 }
 
 .kb-intro-card {
-  display: flex;
-  gap: 16px;
   margin-bottom: 16px;
-  padding: 20px 22px;
-  border: 1px solid #dbe7f6;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #eef5ff 0%, #f8fbff 100%);
+  border: 1px solid #e2ebf7;
+  border-radius: 16px;
+  background: #fff;
+  overflow: hidden;
+  box-shadow: 0 4px 18px rgba(31, 59, 115, 0.05);
+}
+
+.kb-intro-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 18px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
 }
 
 .kb-intro-icon {
   flex: none;
-  width: 46px;
-  height: 46px;
+  width: 38px;
+  height: 38px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: 12px;
   color: #1f6fd0;
-  background: #fff;
-  box-shadow: 0 2px 10px rgba(31, 111, 208, 0.12);
+  background: #e8f1ff;
+}
+
+.kb-intro-title {
+  color: #1f2d3d;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.kb-intro-hint {
+  margin-left: auto;
+  color: #9aa4b0;
+  font-size: 12px;
+}
+
+.kb-intro-chevron {
+  color: #9aa4b0;
 }
 
 .kb-intro-main {
-  min-width: 0;
-}
-
-.kb-intro-main h2 {
-  margin: 0 0 6px;
-  font-size: 17px;
-  color: #1f2d3d;
+  padding: 0 18px 18px 68px;
 }
 
 .kb-intro-main > p {
@@ -305,8 +340,8 @@ onActivated(load)
 
 .kb-intro-point {
   padding: 10px 12px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.72);
+  border-radius: 10px;
+  background: #f7f9fc;
 }
 
 .kb-intro-point strong {
@@ -337,9 +372,10 @@ onActivated(load)
   flex: none;
   width: 280px;
   padding: 14px;
-  border-radius: 12px;
+  border: 1px solid #eef2f8;
+  border-radius: 16px;
   background: #fff;
-  box-shadow: 0 2px 12px rgba(31, 45, 61, 0.06);
+  box-shadow: 0 4px 18px rgba(31, 59, 115, 0.05);
 }
 
 .kb-panel-head {
@@ -367,7 +403,7 @@ onActivated(load)
   margin-bottom: 8px;
   padding: 12px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: 12px;
   background: #f7f9fc;
   text-align: left;
   cursor: pointer;
@@ -383,8 +419,8 @@ onActivated(load)
 }
 
 .kb-entry.active {
-  border-color: #1f6fd0;
-  background: #ecf5ff;
+  border-color: #bcd6f7;
+  background: #e8f1ff;
 }
 
 .kb-entry-head {
@@ -425,10 +461,11 @@ onActivated(load)
 .kb-detail-panel {
   flex: 1;
   min-width: 0;
-  padding: 20px 22px;
-  border-radius: 12px;
+  padding: 24px;
+  border: 1px solid #eef2f8;
+  border-radius: 16px;
   background: #fff;
-  box-shadow: 0 2px 12px rgba(31, 45, 61, 0.06);
+  box-shadow: 0 4px 18px rgba(31, 59, 115, 0.05);
 }
 
 .kb-detail-head {
@@ -466,7 +503,7 @@ onActivated(load)
 
 .kb-stat-card {
   padding: 14px 16px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: #f7f9fc;
 }
 
@@ -497,8 +534,8 @@ onActivated(load)
 
 .kb-meta-item {
   padding: 10px 12px;
-  border: 1px solid #ebeef5;
-  border-radius: 8px;
+  border: 1px solid #eef2f8;
+  border-radius: 10px;
 }
 
 .kb-meta-item span {
@@ -563,13 +600,40 @@ onActivated(load)
   line-height: 1.7;
 }
 
+.kb-doc-table {
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.kb-doc-table :deep(.el-table__header th.el-table__cell) {
+  background: #f7f9fc;
+  color: #7a8797;
+  font-weight: 500;
+}
+
+.kb-doc-table :deep(.el-table__cell) {
+  padding: 9px 0;
+}
+
+.kb-doc-table :deep(.el-table__row:hover > td.el-table__cell) {
+  background: #f7faff;
+}
+
 @media (max-width: 900px) {
+  .kb-page {
+    padding: 16px 16px 24px;
+  }
+
   .kb-content {
     flex-direction: column;
   }
 
   .kb-list-panel {
     width: 100%;
+  }
+
+  .kb-intro-main {
+    padding-left: 18px;
   }
 
   .kb-intro-points,
@@ -584,8 +648,8 @@ onActivated(load)
     flex-direction: column;
   }
 
-  .kb-intro-card {
-    padding: 16px;
+  .kb-intro-hint {
+    display: none;
   }
 
   .kb-intro-points,
