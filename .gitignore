@@ -16,6 +16,9 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
+# TRAE 生成 HTML 报告时自动打包的分享包
+.trae-html-share-packages/
+
 # 运行时产物
 *.log
 *.tmp
