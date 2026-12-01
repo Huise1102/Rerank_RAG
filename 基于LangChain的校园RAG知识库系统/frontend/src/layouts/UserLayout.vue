@@ -1,16 +1,30 @@
 <template>
   <div class="user-shell">
-    <div class="user-header">
-      <div class="brand">校园知识库问答</div>
-      <div style="display: flex; align-items: center; gap: 16px">
+    <header class="user-header">
+      <div class="brand-block">
+        <span class="brand-mark">校</span>
+        <span class="brand-text">校问</span>
+        <span class="brand-sub">校园制度问答</span>
+      </div>
+
+      <nav class="user-nav">
         <router-link to="/chat" class="nav-item">问答</router-link>
         <router-link to="/knowledge" class="nav-item">知识库</router-link>
         <router-link to="/feedback" class="nav-item">我的反馈</router-link>
+      </nav>
+
+      <div class="header-actions">
         <el-badge :value="unread" :hidden="unread === 0" :max="99">
-          <span class="nav-item" style="cursor: pointer" @click="openNotifications">通知</span>
+          <button class="icon-btn" type="button" aria-label="通知" @click="openNotifications">
+            <el-icon :size="19"><Bell /></el-icon>
+          </button>
         </el-badge>
-        <el-dropdown>
-          <span class="nav-item" style="cursor: pointer">设置</span>
+        <el-dropdown trigger="click">
+          <button class="account-btn" type="button">
+            <span class="account-avatar">{{ avatarText }}</span>
+            <span class="account-name">{{ auth.displayName || '未登录' }}</span>
+            <el-icon :size="12"><ArrowDown /></el-icon>
+          </button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item v-if="auth.isAdmin" @click="gotoAdmin">返回管理端</el-dropdown-item>
@@ -20,7 +34,7 @@
           </template>
         </el-dropdown>
       </div>
-    </div>
+    </header>
     <div class="user-body">
       <router-view v-slot="{ Component }">
         <keep-alive>
@@ -62,9 +76,9 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Moon, Sunny } from '@element-plus/icons-vue'
+import { ArrowDown, Bell, Moon, Sunny } from '@element-plus/icons-vue'
 import { useAuthStore } from '../stores/auth'
 import { logout as logoutApi } from '../api/auth'
 import {
@@ -79,6 +93,7 @@ const router = useRouter()
 const { isDark } = useTheme()
 const passwordDialog = ref(false)
 const notificationDrawer = ref(false)
+const avatarText = computed(() => (auth.displayName || '校').slice(0, 1))
 const { notifications, unread, loadNotifications, markAllRead, readOne } = useNotifications()
 
 async function openNotifications() {
@@ -114,12 +129,159 @@ function gotoAdmin() {
 </script>
 
 <style scoped>
-.nav-item {
+.user-shell {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #eef4ff 0%, #f7f9fc 44%, #f7f9fc 100%);
+}
+
+.user-header {
+  flex: none;
+  height: 62px;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  background: rgba(255, 255, 255, 0.9);
+  border-bottom: 1px solid rgba(31, 59, 115, 0.08);
+  backdrop-filter: blur(12px);
+  color: #1f2d3d;
+  position: relative;
+  z-index: 20;
+}
+
+.brand-block {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #3a7bc8, #1f3b73);
   color: #fff;
+  font-size: 17px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(31, 59, 115, 0.22);
+}
+
+.brand-text {
+  font-family: "LXGW WenKai Title", "Noto Serif SC", serif;
+  font-size: 22px;
+  letter-spacing: 2px;
+  color: #1f2d3d;
+}
+
+.brand-sub {
+  padding-left: 10px;
+  border-left: 1px solid #e2e9f3;
+  font-size: 12px;
+  color: #93a0b0;
+}
+
+.user-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nav-item {
+  padding: 8px 16px;
+  border-radius: 999px;
+  color: #5b6673;
   text-decoration: none;
   font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1;
+  transition: background-color 0.18s, color 0.18s;
+}
+
+.nav-item:hover {
+  background: #eef4fd;
+  color: #1f6fd0;
+}
+
+.nav-item.router-link-active {
+  background: #e8f1ff;
+  color: #1f6fd0;
+  font-weight: 600;
+}
+
+.header-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.icon-btn {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #4b5563;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.18s, color 0.18s;
+}
+
+.icon-btn:hover {
+  background: #eef4fd;
+  color: #1f6fd0;
+}
+
+.account-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 4px;
+  border: 1px solid #e6edf7;
+  border-radius: 999px;
+  background: #fff;
+  color: #3b4653;
+  cursor: pointer;
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+
+.account-btn:hover {
+  border-color: #c7ddf6;
+  box-shadow: 0 4px 14px rgba(31, 59, 115, 0.08);
+}
+
+.account-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #1f3b73;
+  color: #fff;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.account-name {
+  max-width: 110px;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .theme-fab {
@@ -131,7 +293,7 @@ function gotoAdmin() {
   height: 34px;
   padding: 0;
   border: 1px solid #e4e7ed;
-  border-radius: 8px;
+  border-radius: 10px;
   background: #fff;
   color: #606266;
   display: inline-flex;
@@ -148,15 +310,15 @@ function gotoAdmin() {
 }
 
 .notification-item {
-  padding: 10px 12px;
-  border-radius: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
   cursor: pointer;
   margin-bottom: 8px;
-  background: #f5f7fa;
+  background: #f7f9fc;
 }
 
 .notification-item.unread {
-  background: #ecf5ff;
+  background: #e8f1ff;
 }
 
 .notification-title {
@@ -168,5 +330,26 @@ function gotoAdmin() {
   font-size: 13px;
   color: #606266;
   line-height: 1.6;
+}
+
+@media (max-width: 1100px) {
+  .brand-sub {
+    display: none;
+  }
+
+  .account-name {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .user-header {
+    gap: 12px;
+    padding: 0 16px;
+  }
+
+  .user-nav .nav-item {
+    padding: 8px 10px;
+  }
 }
 </style>
