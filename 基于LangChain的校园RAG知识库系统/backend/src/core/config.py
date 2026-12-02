@@ -98,6 +98,20 @@ class Settings(BaseSettings):
     history_max_turns: int = 5
     upload_max_mb: int = 20
 
+    asr_enabled: bool = True
+    asr_engine: str = "sensevoice"
+    asr_model: str = "small"
+    asr_device: str = "cpu"
+    asr_compute_type: str = "int8"
+    asr_language: str = "zh"
+    asr_max_mb: int = 10
+    asr_num_threads: int = 4
+    asr_sensevoice_dir: str = ""
+    asr_initial_prompt: str = (
+        "以下是普通话的校园咨询，涉及教务处、学生处、奖学金、助学金、助学贷款、"
+        "请假、考勤、学籍、转专业、保研、重修、选课、宿舍、校园卡、毕业。"
+    )
+
     default_department_code: str = "JWC"
     transfer_first_response_hours: int = 24
     transfer_resolve_hours: int = 72
