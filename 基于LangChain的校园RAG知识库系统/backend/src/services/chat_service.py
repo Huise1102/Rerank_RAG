@@ -1,12 +1,13 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import AsyncIterator
 
 from fastapi import HTTPException, status
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -59,11 +60,83 @@ class ChatContext:
     cached_answer: str | None = None
     cache_eligible: bool = False
     agent_config: dict | None = None
+    prev_intent: str | None = None
+    rewritten_question: str | None = None
 
 
 def _sse(event: str, data: dict) -> str:
     payload = {"event": event, **data}
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+REWRITE_SYSTEM_PROMPT = (
+    "你是多轮对话的问题改写器。根据最近对话，把用户最新一句改写成不依赖上下文、"
+    "可以独立理解的问题。\n"
+    "规则：\n"
+    "1. 若最新一句本身完整、主题明确，原样输出，不要改写，不要扩写。\n"
+    "2. 若最新一句省略了指代（如「详细说说」「展开第三点」「那第二条呢」「这个怎么算」），"
+    "用最近对话补全主题，改写成完整问题。\n"
+    "3. 若无法判断指代对象，原样输出。\n"
+    "4. 若最新一句含「第X点/第X条/第二点」等编号，必须先在最近一条助手回答中"
+    "找到对应编号的内容，改写时带上该编号的要点，不得换成其他主题。\n"
+    "只输出改写后的问题，不要解释，不要加任何前缀。"
+)
+REWRITE_MARKERS = (
+    "这个",
+    "那个",
+    "它",
+    "上述",
+    "前面",
+    "刚才",
+    "上面",
+    "第三点",
+    "第二条",
+    "呢",
+    "详细",
+    "展开",
+    "说说",
+    "继续",
+    "再说",
+)
+
+
+def _needs_rewrite(question: str) -> bool:
+    """判断问题是否含指代或省略，需要结合上下文改写。"""
+    text = re.sub(r"\s+", "", question or "")
+    if not text:
+        return False
+    if len(text) <= 8:
+        return True
+    return any(marker in text for marker in REWRITE_MARKERS)
+
+
+async def _rewrite_question(
+    model_config: dict, history: list[BaseMessage], question: str
+) -> str:
+    """把省略式追问改写为自包含问题，失败时回退原文。"""
+    if not history or not _needs_rewrite(question):
+        return question
+    suffix = "\n/no_think" if active_model_name(model_config).lower().startswith("qwen3") else ""
+    messages: list[BaseMessage] = [SystemMessage(content=REWRITE_SYSTEM_PROMPT)]
+    for item in history[-4:]:
+        content = str(getattr(item, "content", "") or "")[:300]
+        if content:
+            messages.append(type(item)(content=content))
+    messages.append(HumanMessage(content=question + suffix))
+    try:
+        model = build_chat_model(model_config, streaming=False)
+        bound = (
+            model.bind(max_tokens=64, temperature=0)
+            if hasattr(model, "bind")
+            else model
+        )
+        response = await asyncio.wait_for(bound.ainvoke(messages), timeout=10)
+        text = re.sub(r"<think>.*?</think>", "", str(response.content or ""), flags=re.S | re.I)
+        text = text.strip().strip('"“”').strip()
+        return text[:200] if text else question
+    except Exception as exc:  # noqa: BLE001 —— 改写失败不应阻断问答
+        logger.warning("问题改写失败，使用原文：%s", exc)
+        return question
 
 
 async def _resolve_strategy(db: AsyncSession, strategy_id: int | None, is_admin: bool) -> StrategyPreset | None:
@@ -174,6 +247,7 @@ async def prepare_chat(db: AsyncSession, user: User, payload: ChatRequest) -> Ch
     await db.refresh(conversation)
 
     history = await _load_history(db, conversation.id, user_message.id)
+    rewritten_question = await _rewrite_question(model_config, history, payload.question)
     if cached is not None:
         cached_detail = dict(cached.get("detail") or {})
         cached_detail["cache"] = {
@@ -206,7 +280,7 @@ async def prepare_chat(db: AsyncSession, user: User, payload: ChatRequest) -> Ch
     started = time.perf_counter()
     bundle = build_retriever(kb.id, preset, scope)
     try:
-        documents = await bundle.retriever.ainvoke(payload.question)
+        documents = await bundle.retriever.ainvoke(rewritten_question)
     except ValueError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, detail=str(exc))
     duration_ms = int((time.perf_counter() - started) * 1000)
@@ -259,7 +333,7 @@ async def prepare_chat(db: AsyncSession, user: User, payload: ChatRequest) -> Ch
         citations=citations,
         detail=detail,
         history=history,
-        question=payload.question,
+        question=rewritten_question,
         model_config=model_config,
         scope=scope,
         transfer_required=not citations,
@@ -309,10 +383,26 @@ async def prepare_deep_chat(db: AsyncSession, user: User, payload: ChatRequest) 
     await db.refresh(user_message)
     await db.refresh(conversation)
     history = await _load_history(db, conversation.id, user_message.id)
+    prev_result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.role == "assistant",
+            Message.id < user_message.id,
+        )
+        .order_by(Message.id.desc())
+        .limit(1)
+    )
+    prev_message = prev_result.scalar_one_or_none()
+    prev_intent = None
+    if prev_message and isinstance(prev_message.retrieval_detail, dict):
+        prev_intent = prev_message.retrieval_detail.get("agent_intent")
+    rewritten_question = await _rewrite_question(model_config, history, payload.question)
 
     detail = {
         "strategy": preset.name if preset else "系统默认",
         "mode": "deep",
+        "rewritten_question": rewritten_question,
         "rerank": bool(preset.rerank) if preset else settings.rerank_enabled,
         "vector_hits": 0,
         "bm25_hits": 0,
@@ -345,6 +435,8 @@ async def prepare_deep_chat(db: AsyncSession, user: User, payload: ChatRequest) 
         transfer_required=False,
         cache_eligible=False,
         agent_config=agent_settings,
+        prev_intent=prev_intent,
+        rewritten_question=rewritten_question,
     )
 
 
@@ -442,7 +534,7 @@ async def stream_answer(context: ChatContext, user: User) -> AsyncIterator[str]:
 
     config = context.model_config
     no_think = active_model_name(config).lower().startswith("qwen3")
-    chain = build_chain(build_chat_model(config), no_think=no_think)
+    chain = build_chain(build_chat_model(config), no_think=no_think, strict=True)
     yield _sse("status", {"stage": "generate", "text": "正在生成回答…"})
     parts: list[str] = []
     failure: str | None = None
@@ -465,15 +557,20 @@ async def stream_answer(context: ChatContext, user: User) -> AsyncIterator[str]:
 
     answer = "".join(parts).strip()
     transfer_required = context.transfer_required
-    if not answer:
+    visible = re.sub(r"<think>.*?</think>", "", answer, flags=re.S | re.I).strip()
+    if not visible:
         answer = REFUSAL
+        visible = REFUSAL
         transfer_required = True
+    refused = visible.startswith(REFUSAL)
+    if refused and context.citations:
+        yield _sse("citations", {"citations": []})
     message_id = await _persist_answer(context, user.id, answer, failure)
     if (
         context.cache_eligible
         and failure is None
         and not transfer_required
-        and answer != REFUSAL
+        and not refused
     ):
         cache_detail = dict(context.detail)
         cache_detail["transfer_required"] = False
@@ -492,7 +589,7 @@ async def stream_answer(context: ChatContext, user: User) -> AsyncIterator[str]:
         "done",
         {
             "message_id": message_id,
-            "citations": context.citations,
+            "citations": [] if refused else context.citations,
             "disclaimer": DISCLAIMER,
             "transfer_required": transfer_required,
             "cached": False,
