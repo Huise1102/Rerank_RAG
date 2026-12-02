@@ -49,7 +49,7 @@ nohup env \
   LLM_PROVIDER=vllm \
   VLLM_BASE_URL="http://127.0.0.1:${VLLM_PORT}/v1" \
   VLLM_MODEL="$VLLM_MODEL_NAME" \
-  CORS_ORIGINS="http://localhost,http://localhost:5173,http://localhost:5175,http://localhost:5176" \
+  CORS_ORIGINS="http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:5175,http://127.0.0.1:5175,http://localhost:5176,http://127.0.0.1:5176" \
   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
   "$VENV_DIR/bin/uvicorn" src.main:app --host 127.0.0.1 --port "$BACKEND_PORT" \
   > "$LOG_DIR/backend.log" 2>&1 &
