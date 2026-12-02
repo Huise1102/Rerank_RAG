@@ -98,6 +98,8 @@ async def stream_deep_answer(context: ChatContext, user) -> AsyncIterator[str]:
             model,
             context.strategy,
             history=context.history,
+            prev_intent=context.prev_intent,
+            agent_question=context.rewritten_question,
             max_rounds=int(settings.get("max_rounds", 3)),
             max_retrievals=int(settings.get("max_retrievals", 3)),
             timeout_seconds=int(settings.get("timeout_seconds", 90)),
