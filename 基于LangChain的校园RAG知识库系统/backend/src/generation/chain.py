@@ -23,13 +23,19 @@ HUMAN_TEMPLATE = "参考资料：\n{context}\n\n用户问题：{question}"
 
 DISCLAIMER = "本回答由系统根据知识库自动生成，仅供参考，具体以正式文件为准。"
 REFUSAL = "根据现有知识库无法确定，本问题未找到可核验的制度依据。"
+FAST_MODE_RULE = (
+    "当前为快速检索模式：若用户问题与校园制度无关（寒暄、问候、致谢、闲聊、"
+    "询问你是谁或你能做什么等），不要依据参考资料作答，也不要寒暄，"
+    f"直接原样输出：{REFUSAL}"
+)
 
 
-def build_prompt(no_think: bool = False) -> ChatPromptTemplate:
+def build_prompt(no_think: bool = False, strict: bool = False) -> ChatPromptTemplate:
     human = HUMAN_TEMPLATE + ("\n/no_think" if no_think else "")
+    system = SYSTEM_PROMPT + (FAST_MODE_RULE if strict else "")
     return ChatPromptTemplate.from_messages(
         [
-            ("system", SYSTEM_PROMPT),
+            ("system", system),
             MessagesPlaceholder("history"),
             ("human", human),
         ]
@@ -69,8 +75,8 @@ def format_context(documents: list[Document]) -> str:
     return "\n\n".join(pieces) if pieces else "无可用参考资料"
 
 
-def build_chain(llm, no_think: bool = False) -> object:
-    return build_prompt(no_think) | llm | StrOutputParser()
+def build_chain(llm, no_think: bool = False, strict: bool = False) -> object:
+    return build_prompt(no_think, strict) | llm | StrOutputParser()
 
 
 def build_citations(documents: list[Document]) -> list[dict]:
