@@ -4,7 +4,8 @@ android {
     namespace "cn.edu.school.rag"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "cn.edu.school.rag"
+        applicationId project.findProperty("appId") ?: "cn.edu.school.rag"
+        manifestPlaceholders = [appName: (project.findProperty("appName") ?: "校问")]
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
