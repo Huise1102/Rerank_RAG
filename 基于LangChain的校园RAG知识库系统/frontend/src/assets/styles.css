@@ -479,6 +479,34 @@ body,
   cursor: pointer;
 }
 
+.composer-mic {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid #d6e4f5;
+  background: #fff;
+  color: #1f6fd0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.composer-mic:hover:not(:disabled) {
+  background: #eef5ff;
+}
+
+.composer-mic.recording {
+  border-color: #f0b4b4;
+  background: #fff2f2;
+  color: #d9534f;
+}
+
+.composer-mic:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .composer-send {
   width: 38px;
   height: 38px;
