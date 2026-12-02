@@ -127,7 +127,7 @@
             <el-option v-for="item in departments" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="责任人账号 ID">
+        <el-form-item label="责任人账号 ID（留空默认当前账号）">
           <el-input-number v-model="kbForm.owner_user_id" :min="1" :controls="false" style="width: 100%" />
         </el-form-item>
         <el-form-item label="复核周期（天）">
@@ -511,7 +511,7 @@ function openKbDialog(kb = null) {
   kbForm.status = kb?.status || 'published'
   kbForm.department_id = kb?.department_id || (isAdmin.value ? null : auth.user?.department_id || null)
   kbForm.visibility = kb?.visibility || (isAdmin.value ? 'public' : 'department')
-  kbForm.owner_user_id = kb?.owner_user_id || null
+  kbForm.owner_user_id = kb?.owner_user_id || auth.user?.id || null
   kbForm.review_cycle_days = kb?.review_cycle_days || 180
   kbForm.chunk_strategy = kb?.chunk_strategy || 'clause'
   kbDialog.value = true
