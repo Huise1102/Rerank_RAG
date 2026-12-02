@@ -386,7 +386,9 @@ async def admin_preview(
     db: AsyncSession = Depends(get_db),
 ):
     document = await get_document(db, document_id, user, manage=True)
-    path = await preview_path(db, user, document, version_id, client_ip(request))
+    path = await preview_path(
+        db, user, document, version_id, client_ip(request), allow_draft=True
+    )
     return FileResponse(path, filename=document.filename)
 
 
