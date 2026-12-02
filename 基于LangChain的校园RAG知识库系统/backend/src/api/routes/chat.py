@@ -1,9 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import asyncio
+import logging
+import tempfile
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_owned_conversation
+from src.core.config import settings
 from src.db.models import Conversation, Message, User
 from src.db.session import get_db
 from src.schemas.chat import (
@@ -13,12 +19,70 @@ from src.schemas.chat import (
     MessageOut,
     RetrievalDetailOut,
 )
+from src.services import asr_service
 from src.services.agent_service import stream_deep_answer
 from src.services.agent_settings import deep_allowed, get_agent_settings
 from src.services.cache_service import get_cache_settings
 from src.services.chat_service import _sse, prepare_chat, prepare_deep_chat, stream_answer
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(tags=["问答"])
+
+_AUDIO_SUFFIXES = {".webm", ".ogg", ".wav", ".mp3", ".m4a", ".mp4", ".aac", ".flac"}
+
+
+@router.post("/chat/asr")
+async def chat_asr(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+):
+    """把上传的语音转成文字，供前端填入输入框，不直接触发问答。"""
+    if not settings.asr_enabled:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="语音转文字未启用")
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in _AUDIO_SUFFIXES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="不支持的音频格式")
+
+    limit = settings.asr_max_mb * 1024 * 1024
+    size = 0
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as handle:
+            tmp_path = Path(handle.name)
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(
+                        status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail=f"音频不能超过 {settings.asr_max_mb} MB",
+                    )
+                handle.write(chunk)
+        if size == 0:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="音频为空")
+
+        try:
+            text = await asyncio.to_thread(asr_service.transcribe, str(tmp_path))
+        except asr_service.AsrUnavailable as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("语音识别失败")
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR, detail="语音识别失败，请稍后重试"
+            ) from exc
+
+        if not text:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY, detail="没有识别到语音内容，请再说一次"
+            )
+        return {"text": text}
+    finally:
+        await file.close()
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
 
 
 @router.get("/chat/capabilities")
