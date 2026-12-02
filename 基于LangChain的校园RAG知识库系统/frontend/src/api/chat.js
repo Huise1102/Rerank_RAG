@@ -28,6 +28,15 @@ export function getChatCapabilities(kbId) {
   return request.get('/chat/capabilities', { params: { kb_id: kbId } })
 }
 
+export function transcribeAudio(file) {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post('/chat/asr', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 180000
+  })
+}
+
 export function listStrategies() {
   return request.get('/strategies')
 }
