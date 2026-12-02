@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 
 from src.agent.prompts import (
     AGENT_SYSTEM_PROMPT,
+    EVIDENCE_CHECK_PROMPT,
     FORCE_ANSWER_PROMPT,
     INTENT_SYSTEM_PROMPT,
     RETRIEVE_FIRST_PROMPT,
@@ -24,6 +25,19 @@ DEFAULT_STRATEGY = "hybrid_rerank"
 INTENT_HISTORY_MESSAGES = 4
 INTENT_TIMEOUT_SECONDS = 15
 INTENT_MAX_TOKENS = 32
+FOLLOWUP_PREFIXES = (
+    "详细",
+    "展开",
+    "说说",
+    "讲讲",
+    "继续",
+    "接着",
+    "然后",
+    "为什么",
+    "为啥",
+    "再说",
+    "多讲",
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +76,19 @@ async def _stream_text(text: str) -> AsyncIterator[dict]:
         yield {"type": "delta", "content": text[index : index + 48]}
 
 
-async def _classify_intent(model, question: str, history: list | None) -> tuple[str, int, str]:
+def _is_chat_followup(question: str) -> bool:
+    """判断是否为承接上一轮闲聊的追问，包括"展开说说第三点"这类指代式追问。"""
+    text = re.sub(r"\s+", "", question or "")
+    if not text.startswith(FOLLOWUP_PREFIXES):
+        return False
+    if len(text) <= 6:
+        return True
+    return bool(re.search(r"第[一二三四五六七八九十两\d]+[点条个方面项]", text))
+
+
+async def _classify_intent(
+    model, question: str, history: list | None, prev_intent: str | None = None
+) -> tuple[str, int, str]:
     """判断本轮是正常交流还是知识库问答，返回意图、耗时与判定来源。"""
     messages = [SystemMessage(content=INTENT_SYSTEM_PROMPT)]
     for message in (history or [])[-INTENT_HISTORY_MESSAGES:]:
@@ -82,12 +108,21 @@ async def _classify_intent(model, question: str, history: list | None) -> tuple[
             bound.ainvoke(messages), timeout=INTENT_TIMEOUT_SECONDS
         )
         raw = str(getattr(response, "content", "") or "")
-        label = re.sub(r"<think>.*?</think>", "", raw, flags=re.S | re.I).strip().upper()
+        label = re.sub(r"<think>.*?</think>", "", raw, flags=re.S | re.I).strip()
+        subject = re.search(
+            r"主题\s*[=:：]\s*(assistant|policy|general|助手|制度|通用)", label, re.I
+        )
+        need = re.search(r"检索\s*[=:：]\s*(yes|no|是|否)", label, re.I)
+        upper = label.upper()
         if not label:
             logger.warning("意图识别返回空内容，回落为知识库问答")
             source = "fallback"
             intent = "kb"
-        elif "CHAT" in label or "正常交流" in label or "闲聊" in label:
+        elif subject:
+            intent = "kb" if subject.group(1).lower() == "policy" else "chat"
+        elif need:
+            intent = "kb" if need.group(1).lower() in {"yes", "是"} else "chat"
+        elif "CHAT" in upper or "正常交流" in label or "闲聊" in label:
             intent = "chat"
         else:
             intent = "kb"
@@ -95,7 +130,41 @@ async def _classify_intent(model, question: str, history: list | None) -> tuple[
         logger.warning("意图识别失败，回落为知识库问答：%s", exc)
         source = "fallback"
         intent = "kb"
+    if prev_intent == "chat" and intent == "kb" and _is_chat_followup(question):
+        intent = "chat"
+        source = "context"
     return intent, int((time.perf_counter() - started) * 1000), source
+
+
+async def _check_evidence(
+    model, question: str, evidence: list, timeout: int = 15
+) -> tuple[bool, int]:
+    """校验检索资料能否回答当前问题；判定失败时放行，避免误拒答。"""
+    snippets = "\n".join(
+        f"[{index}] {getattr(doc, 'page_content', '')[:300]}"
+        for index, doc in enumerate(evidence[:4], start=1)
+    )
+    messages = [
+        SystemMessage(content=EVIDENCE_CHECK_PROMPT),
+        HumanMessage(
+            content=f"问题：{question}\n资料：\n{snippets}" + _no_think_suffix(model)
+        ),
+    ]
+    started = time.perf_counter()
+    try:
+        bound = (
+            model.bind(max_tokens=8, temperature=0)
+            if hasattr(model, "bind")
+            else model
+        )
+        response = await asyncio.wait_for(bound.ainvoke(messages), timeout=timeout)
+        raw = str(getattr(response, "content", "") or "")
+        label = re.sub(r"<think>.*?</think>", "", raw, flags=re.S | re.I).strip()
+        relevant = not (label.startswith("否") or label.upper().startswith("NO"))
+    except Exception as exc:  # noqa: BLE001 —— 校验失败不阻断作答
+        logger.warning("检索相关性校验失败，按相关处理：%s", exc)
+        relevant = True
+    return relevant, int((time.perf_counter() - started) * 1000)
 
 
 async def _execute_retrieval(
@@ -174,12 +243,16 @@ async def run_agent(
     preset: StrategyPreset | None,
     *,
     history: list | None = None,
+    prev_intent: str | None = None,
+    agent_question: str | None = None,
     max_rounds: int = 3,
     max_retrievals: int = 3,
     timeout_seconds: int = 90,
 ) -> AsyncIterator[dict]:
     """执行智能问答决策循环，逐条产出轨迹与回答片段。"""
-    intent, intent_ms, intent_source = await _classify_intent(model, state.question, history)
+    intent, intent_ms, intent_source = await _classify_intent(
+        model, state.question, history, prev_intent
+    )
     state.intent = intent
     intent_step = {
         "round": 0,
@@ -198,11 +271,34 @@ async def run_agent(
     if history:
         messages.extend(history)
     messages.append(SystemMessage(content=intent_instruction(intent)))
-    messages.append(HumanMessage(content=state.question + _no_think_suffix(model)))
+    messages.append(
+        HumanMessage(content=(agent_question or state.question) + _no_think_suffix(model))
+    )
     state.messages = messages
 
     for round_no in range(1, max_rounds + 1):
         state.rounds = round_no
+        if intent == "kb" and state.evidence and not state.relevance_checked:
+            state.relevance_checked = True
+            relevant, check_ms = await _check_evidence(
+                model, agent_question or state.question, state.evidence
+            )
+            check_step = {
+                "round": round_no,
+                "action": "relevance",
+                "relevant": relevant,
+                "duration_ms": check_ms,
+                "note": "资料与问题相关" if relevant else "资料与问题无关，直接拒答",
+            }
+            state.trace.append(check_step)
+            yield {"type": "step", "step": check_step}
+            if not relevant:
+                state.final_answer = REFUSAL
+                state.evidence.clear()
+                yield {"type": "citations", "citations": []}
+                async for event in _stream_text(REFUSAL):
+                    yield event
+                return
         forced = round_no >= max_rounds or state.retrievals >= max_retrievals
         if forced:
             state.messages.append(SystemMessage(content=FORCE_ANSWER_PROMPT))
