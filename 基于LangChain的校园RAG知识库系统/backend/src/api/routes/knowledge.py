@@ -253,13 +253,23 @@ async def create_knowledge_base(
     if user.role == "dept_admin":
         department_id = user.department_id
     validate_kb_visibility(user.role, payload.visibility, department_id, user.department_id)
+    owner_id = payload.owner_user_id or user.id
+    if payload.owner_user_id is not None:
+        owner_exists = await db.execute(
+            select(User.id).where(User.id == payload.owner_user_id)
+        )
+        if owner_exists.scalar_one_or_none() is None:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail="责任人账号不存在，请留空或填写有效用户 ID",
+            )
     kb = KnowledgeBase(
         name=payload.name,
         description=payload.description,
         status=payload.status,
         department_id=department_id,
         visibility=payload.visibility,
-        owner_user_id=payload.owner_user_id or user.id,
+        owner_user_id=owner_id,
         review_cycle_days=payload.review_cycle_days,
         chunk_strategy=payload.chunk_strategy,
         created_by=user.id,
