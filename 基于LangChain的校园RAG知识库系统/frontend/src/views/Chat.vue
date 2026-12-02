@@ -110,7 +110,7 @@
             <div v-if="message.role === 'assistant' && !message.streaming" class="answer-disclaimer">
               {{ message.disclaimer || disclaimerText }}
             </div>
-            <div v-if="message.role === 'assistant' && message.strategy" class="message-strategy">
+            <div v-if="message.role === 'assistant' && message.strategy && message.mode !== 'deep'" class="message-strategy">
               策略：{{ message.strategy }}
             </div>
             <div v-if="message.role === 'assistant' && !message.streaming" class="message-actions">
@@ -185,6 +185,20 @@
               </button>
             </div>
             <div class="composer-actions">
+              <button
+                class="composer-mic"
+                :class="{ recording }"
+                type="button"
+                :disabled="sending || transcribing"
+                :aria-label="recording ? '停止录音' : '语音输入'"
+                :title="transcribing ? '正在识别…' : recording ? '点击停止' : '语音输入'"
+                @click="toggleRecording"
+              >
+                <el-icon :size="18">
+                  <Loading v-if="transcribing" class="is-loading" />
+                  <Microphone v-else />
+                </el-icon>
+              </button>
               <button v-if="sending" class="composer-stop" type="button" @click="stopGeneration">停止</button>
               <button
                 class="composer-send"
@@ -317,6 +331,8 @@ import {
   ArrowLeft,
   Clock,
   Cpu,
+  Loading,
+  Microphone,
   Plus,
   Promotion,
   Warning
@@ -329,7 +345,8 @@ import {
   listConversations,
   listKnowledgeBases,
   listMessages,
-  listStrategies
+  listStrategies,
+  transcribeAudio
 } from '../api/chat'
 import AnswerContent from '../components/AnswerContent.vue'
 import DecisionTrace from '../components/DecisionTrace.vue'
@@ -371,6 +388,13 @@ const deepMode = ref(false)
 const deepAvailable = ref(false)
 const traceDrawer = ref(false)
 const traceMessage = ref(null)
+const recording = ref(false)
+const transcribing = ref(false)
+let mediaRecorder = null
+let recordChunks = []
+let recordTimer = null
+let voiceDisposed = false
+const MAX_RECORD_MS = 60000
 
 const currentStrategy = computed(() => strategies.value.find((item) => item.id === strategyId.value))
 const activeTitle = computed(
@@ -564,6 +588,71 @@ function handleEnter(event) {
   if (event.isComposing || event.shiftKey) return
   event.preventDefault()
   send()
+}
+
+function pickAudioMime() {
+  if (typeof MediaRecorder === 'undefined') return ''
+  const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']
+  return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || ''
+}
+
+async function toggleRecording() {
+  if (recording.value) {
+    mediaRecorder?.stop()
+    return
+  }
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    ElMessage.warning('当前浏览器不支持录音，请使用 Chrome/Edge 或 HTTPS 访问')
+    return
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    const mimeType = pickAudioMime()
+    const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+    recordChunks = []
+    recorder.ondataavailable = (event) => {
+      if (event.data && event.data.size) recordChunks.push(event.data)
+    }
+    recorder.onstop = async () => {
+      stream.getTracks().forEach((track) => track.stop())
+      recording.value = false
+      clearTimeout(recordTimer)
+      const blob = new Blob(recordChunks, { type: recorder.mimeType || mimeType || 'audio/webm' })
+      recordChunks = []
+      mediaRecorder = null
+      if (voiceDisposed || blob.size < 1024) return
+      await uploadRecording(blob, recorder.mimeType || mimeType)
+    }
+    recorder.start()
+    mediaRecorder = recorder
+    recording.value = true
+    recordTimer = setTimeout(() => {
+      if (recording.value) mediaRecorder?.stop()
+    }, MAX_RECORD_MS)
+  } catch (error) {
+    ElMessage.error('无法访问麦克风，请检查浏览器权限')
+  }
+}
+
+async function uploadRecording(blob, mimeType) {
+  const type = mimeType || blob.type || ''
+  const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm'
+  transcribing.value = true
+  try {
+    const data = await transcribeAudio(
+      new File([blob], `voice.${ext}`, { type: blob.type || 'audio/webm' })
+    )
+    const text = String(data?.text || '').trim()
+    if (!text) {
+      ElMessage.warning('没有识别到内容，请再说一次')
+      return
+    }
+    input.value = `${input.value}${text}`.slice(0, 2000)
+  } catch (error) {
+    if (!error?.response) ElMessage.error('语音识别失败，请检查网络')
+  } finally {
+    transcribing.value = false
+  }
 }
 
 function goHome() {
@@ -855,6 +944,11 @@ onUnmounted(() => {
   if (abortController.value) {
     abortController.value.abort()
   }
+  voiceDisposed = true
+  clearTimeout(recordTimer)
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    mediaRecorder.stop()
+  }
 })
 </script>
 
@@ -972,7 +1066,7 @@ onUnmounted(() => {
 
   .chat-toolbar {
     width: 100%;
-    max-width: 960px;
+    max-width: 1180px;
     margin: 0 auto;
     padding: 16px 24px 6px;
     background: transparent;
@@ -987,7 +1081,7 @@ onUnmounted(() => {
   .message-list > .message,
   .message-list > .empty-hint {
     width: 100%;
-    max-width: 912px;
+    max-width: 1120px;
     margin-left: auto;
     margin-right: auto;
   }
@@ -1040,7 +1134,7 @@ onUnmounted(() => {
   }
 
   .composer {
-    max-width: 912px;
+    max-width: 1120px;
     margin: 0 auto;
     padding: 10px 12px 10px 16px;
     border-color: #e2ebf7;
