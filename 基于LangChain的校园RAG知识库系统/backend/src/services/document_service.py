@@ -493,7 +493,12 @@ async def remove_document(
 
 
 async def preview_path(
-    db: AsyncSession, user: User, document: Document, version_id: int | None, ip: str
+    db: AsyncSession,
+    user: User,
+    document: Document,
+    version_id: int | None,
+    ip: str,
+    allow_draft: bool = False,
 ) -> Path:
     if not can_view_document(user, document):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="文档不存在")
@@ -506,6 +511,14 @@ async def preview_path(
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="文档不存在")
     elif document.current_version_id is not None:
         version = await db.get(DocumentVersion, document.current_version_id)
+    elif allow_draft:
+        latest = await db.execute(
+            select(DocumentVersion)
+            .where(DocumentVersion.document_id == document.id)
+            .order_by(DocumentVersion.id.desc())
+            .limit(1)
+        )
+        version = latest.scalar_one_or_none()
     if version is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="文档尚无可用版本")
     path = Path(version.file_path)
