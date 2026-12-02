@@ -22,5 +22,6 @@ class AgentState:
     clarifications: int = 0
     intent: str = "kb"
     nudged: bool = False
+    relevance_checked: bool = False
     final_answer: str = ""
     failed: str | None = None
