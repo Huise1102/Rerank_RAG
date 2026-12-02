@@ -151,6 +151,7 @@ stateDiagram-v2
 | 解析 | pdfplumber、python-docx，表格转 Markdown |
 | 检索 | LangChain、Chroma、BM25（jieba + rank_bm25）、EnsembleRetriever、CrossEncoderReranker |
 | 生成 | LCEL 链、ChatOpenAI（兼容 DeepSeek 等 OpenAI 协议服务） |
+| 语音 | faster-whisper（CPU 本地推理，不依赖 torch，首次调用自动下载模型） |
 | 限流 | Redis，不可用时退化为进程内计数 |
 | 定时任务 | 进程内 asyncio 日调度：文档复核提醒、缓存清理，`SCHEDULER_ENABLED` 控制开关 |
 | 前端 | Vue 3、Vite、Element Plus、Pinia、Vue Router；三端同工程构建，路由 keep-alive + `onActivated` 静默刷新，支持深色模式 |
@@ -196,6 +197,7 @@ stateDiagram-v2
 - GPU 可选：正式上线建议 Linux + NVIDIA 显卡并部署 vLLM；开发调试用 CPU + Ollama 即可
 - 定时任务默认开启：后端启动 30 秒后执行一次文档复核提醒与缓存清理，之后每 24 小时一次；`SCHEDULER_ENABLED=false` 可关闭
 - 首次索引会下载嵌入模型与精排模型，默认通过 `HF_ENDPOINT=https://hf-mirror.com` 镜像下载，模型缓存放在项目内 `.hf-cache/`
+- 语音输入：后端使用 faster-whisper（CPU），首次调用自动下载 `small` 模型（约 460MB）；浏览器录音与麦克风仅在 `localhost` 或 HTTPS 下可用
 
 端口与库名默认值：
 
@@ -399,7 +401,7 @@ npm run build
 | --- | --- | --- |
 | 认证 | `/auth/login`、`/auth/logout`、`/auth/me`、`/auth/change-password` | 统一登录与改密 |
 | 企业微信 | `/auth/wecom/status`、`/auth/wecom/authorize`、`/auth/wecom/callback` | 唯一的外部身份接入方式；未启用时状态接口返回 `enabled=false`，回调校验一次性 state |
-| 问答 | `/chat/stream`、`/chat/capabilities` | SSE 流式问答；`mode` 支持 fast 与 deep，检索范围由登录态解析 |
+| 问答 | `/chat/stream`、`/chat/capabilities`、`/chat/asr` | SSE 流式问答；`mode` 支持 fast 与 deep，检索范围由登录态解析；`/chat/asr` 接收音频并返回转写文字 |
 | 会话 | `/conversations`、`/conversations/{id}/messages` | 会话归属隔离 |
 | 知识库 | `/knowledge-bases`、`/kb`、`/kb/{id}/documents`、`/kb/{id}/rebuild` | 用户端按角色返回可用库；管理端按部门范围；写操作需文档管理权限 |
 | 文档治理 | `/admin/documents`、`/admin/documents/{id}/versions`、`/admin/versions/{id}/parse\|publish\|repeal\|rollback` | 文档与版本生命周期；部门管理员仅限本部门 |
