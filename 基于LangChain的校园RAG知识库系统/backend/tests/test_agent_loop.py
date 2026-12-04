@@ -1,10 +1,12 @@
 import asyncio
+import json
 from datetime import datetime
 
 from langchain_core.documents import Document
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, AIMessageChunk
 
 from src.agent.loop import run_agent
+from src.agent.prompts import EVIDENCE_CHECK_PROMPT
 from src.agent.state import AgentState
 from src.retrieval.scope import RetrievalScope
 
@@ -41,10 +43,39 @@ class FakeModel:
         return self
 
     async def ainvoke(self, messages):
+        if self._is_evidence_check(messages):
+            return AIMessage(content="是")
         self.calls += 1
         if self.responses:
             return self.responses.pop(0)
         return AIMessage(content="已完成")
+
+    async def astream(self, messages):
+        if self._is_evidence_check(messages):
+            yield AIMessageChunk(content="是")
+            return
+        self.calls += 1
+        message = self.responses.pop(0) if self.responses else AIMessage(content="已完成")
+        tool_calls = list(getattr(message, "tool_calls", None) or [])
+        if tool_calls:
+            yield AIMessageChunk(
+                content="",
+                tool_call_chunks=[
+                    {
+                        "name": call.get("name", ""),
+                        "args": json.dumps(call.get("args") or {}, ensure_ascii=False),
+                        "id": call.get("id") or f"call-{index}",
+                        "index": index,
+                    }
+                    for index, call in enumerate(tool_calls)
+                ],
+            )
+            return
+        yield AIMessageChunk(content=str(message.content or ""))
+
+    @staticmethod
+    def _is_evidence_check(messages) -> bool:
+        return bool(messages) and str(getattr(messages[0], "content", "")) == EVIDENCE_CHECK_PROMPT
 
     def invoke(self, messages):
         return AIMessage(content="兜底回答")
