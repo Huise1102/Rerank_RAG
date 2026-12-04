@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     feedback_hourly_limit: int = 10
     scheduler_enabled: bool = True
 
+    # 问答内容安全过滤：词表在 src/core/content_filter.py 中维护
+    content_filter_enabled: bool = True
+    content_filter_extra_words: str = ""
+
     wecom_enabled: bool = False
     wecom_corp_id: str = ""
     wecom_agent_id: str = ""
