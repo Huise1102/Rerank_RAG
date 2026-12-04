@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_owned_conversation
 from src.core.config import settings
+from src.core.content_filter import screen_text
 from src.db.models import Conversation, Message, User
 from src.db.session import get_db
 from src.schemas.chat import (
@@ -123,6 +124,26 @@ async def chat_stream(
 
 async def _stream_events(payload: ChatRequest, user: User, db: AsyncSession):
     """先推送状态事件，再执行意图识别与检索生成，避免前端长时间空白。"""
+    # 内容安全：在检索与生成之前拦截，快速问答和智能问答共用
+    result = screen_text(payload.question)
+    if result.blocked:
+        logger.warning(
+            "问答输入被内容安全策略拦截：user=%s category=%s",
+            user.id,
+            result.category,
+        )
+        yield _sse("delta", {"content": result.message})
+        yield _sse(
+            "done",
+            {
+                "message_id": None,
+                "citations": [],
+                "disclaimer": "",
+                "blocked": True,
+            },
+        )
+        return
+
     if payload.mode == "deep":
         yield _sse("status", {"stage": "intent", "text": "正在识别意图…"})
     else:
