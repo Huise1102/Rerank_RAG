@@ -49,12 +49,12 @@ def test_staff_filter_allows_own_department():
     } in department_branch["$or"]
 
 
-def test_admin_filter_does_not_include_admin_only():
+def test_admin_filter_includes_admin_only():
     where = build_chroma_filter(scope("admin", 1), 3)
     visibility = [item for item in where["$and"] if "$or" in item][0]["$or"]
     assert {"visibility": {"$eq": "public"}} in visibility
     assert {"visibility": {"$eq": "department"}} in visibility
-    assert all("admin_only" not in str(item) for item in visibility)
+    assert {"visibility": {"$eq": "admin_only"}} in visibility
 
 
 def test_student_cannot_see_department_document():
@@ -72,8 +72,13 @@ def test_admin_can_see_any_department_document():
     assert metadata_allowed(metadata(visibility="department", department_id=2), scope("admin", 1))
 
 
-def test_admin_only_never_recalled():
-    assert not metadata_allowed(metadata(visibility="admin_only"), scope("admin", 1))
+def test_admin_can_recall_admin_only():
+    assert metadata_allowed(metadata(visibility="admin_only"), scope("admin", 1))
+
+
+def test_non_admin_never_recalls_admin_only():
+    for role in ("student", "staff", "dept_admin"):
+        assert not metadata_allowed(metadata(visibility="admin_only"), scope(role, 1))
 
 
 def test_future_effective_document_not_recalled():
