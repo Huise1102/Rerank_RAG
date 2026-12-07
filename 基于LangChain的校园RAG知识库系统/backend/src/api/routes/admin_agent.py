@@ -9,7 +9,7 @@ from src.db.session import get_db
 from src.services.agent_settings import get_agent_settings, update_agent_settings
 
 router = APIRouter(prefix="/admin/agent", tags=["智能问答"])
-VALID_ROLES = {"admin", "dept_admin", "staff", "student"}
+VALID_ROLES = {"admin", "dept_admin", "staff", "student", "cadre"}
 
 
 class AgentSettingsRequest(BaseModel):
