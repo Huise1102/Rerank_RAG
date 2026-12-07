@@ -262,27 +262,11 @@
       </div>
     </aside>
 
-    <el-drawer v-model="citationDrawer" title="引用详情" direction="btt" size="70%">
-      <div v-if="citationDetail" class="citation-detail">
-        <div class="citation-head">
-          <span class="citation-index">[{{ citationDetail.index }}]</span>
-          <span>{{ citationDetail.doc_title || citationDetail.filename }}</span>
-          <el-tag v-if="citationDetail.version_label" size="small" type="info">
-            {{ citationDetail.version_label }}
-          </el-tag>
-        </div>
-        <div class="citation-meta">
-          <span v-if="citationDetail.article_no">{{ citationDetail.article_no }}</span>
-          <span v-if="citationDetail.page">第 {{ citationDetail.page }} 页</span>
-          <span v-if="citationDetail.effective_date">生效 {{ citationDetail.effective_date }}</span>
-          <span v-if="citationDetail.department">{{ citationDetail.department }}</span>
-        </div>
-        <div class="citation-text">{{ citationDetail.text || citationDetail.snippet }}</div>
-        <el-button type="primary" style="margin-top: 16px" @click="openPreview(citationDetail)">
-          查看原文
-        </el-button>
-      </div>
-    </el-drawer>
+    <CitationSourceDialog
+      v-model="citationSourceVisible"
+      :citation="citationSource"
+      :mobile="isMobile"
+    />
 
     <el-drawer v-model="traceDrawer" title="决策轨迹" direction="rtl" size="420px">
       <DecisionTrace v-if="traceMessage" :trace="traceMessage.trace" :rounds="traceMessage.rounds" />
@@ -349,9 +333,10 @@ import {
   transcribeAudio
 } from '../api/chat'
 import AnswerContent from '../components/AnswerContent.vue'
+import CitationSourceDialog from '../components/CitationSourceDialog.vue'
 import DecisionTrace from '../components/DecisionTrace.vue'
 import FeedbackDialog from '../components/FeedbackDialog.vue'
-import { previewDocumentBlob, submitTransfer } from '../api/feedback'
+import { submitTransfer } from '../api/feedback'
 import { resolveApiBase, resetApiBase } from '../utils/server'
 import { loadToken } from '../utils/authStorage'
 
@@ -381,8 +366,8 @@ const showBackToBottom = ref(false)
 const mobilePanelOpen = ref(false)
 const filterDrawer = ref(false)
 const isMobile = ref(false)
-const citationDrawer = ref(false)
-const citationDetail = ref(null)
+const citationSourceVisible = ref(false)
+const citationSource = ref(null)
 const abortController = ref(null)
 const deepMode = ref(false)
 const deepAvailable = ref(false)
@@ -443,12 +428,8 @@ function scrollToBottom(force = false) {
 }
 
 function handleCitationClick(cite) {
-  if (isMobile.value) {
-    citationDetail.value = cite
-    citationDrawer.value = true
-    return
-  }
-  openPreview(cite)
+  citationSource.value = cite
+  citationSourceVisible.value = true
 }
 
 function stopGeneration() {
@@ -827,20 +808,6 @@ function openGeneralFeedback() {
 
 async function onFeedbackSubmitted() {
   await loadConversations()
-}
-
-async function openPreview(cite) {
-  if (!cite.document_id) {
-    return
-  }
-  try {
-    const blob = await previewDocumentBlob(cite.document_id)
-    const url = URL.createObjectURL(blob)
-    window.open(url, '_blank')
-    window.setTimeout(() => URL.revokeObjectURL(url), 60000)
-  } catch {
-    ElMessage.error('原文预览失败，可能无权限或文件不存在')
-  }
 }
 
 async function transferToHuman(message) {
