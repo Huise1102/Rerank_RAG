@@ -12,9 +12,34 @@ from src.services.ingest_service import (
     refresh_version_metadata,
 )
 
-VISIBILITIES = {"public", "department", "admin_only"}
+VISIBILITIES = {"public", "department", "departments", "admin_only"}
 MANAGE_ROLES = {"admin", "dept_admin"}
-DEPARTMENT_VIEW_ROLES = {"admin", "dept_admin", "staff"}
+DEPARTMENT_VIEW_ROLES = {"admin", "dept_admin", "staff", "cadre"}
+
+
+def _department_scope(department_ids: list[int] | None) -> str:
+    normalized = sorted({int(item) for item in (department_ids or [])})
+    return "," + ",".join(str(item) for item in normalized) + "," if normalized else ""
+
+
+async def _resolve_department_ids(
+    db: AsyncSession, department_ids: list[int] | None
+) -> list[int]:
+    normalized = sorted({int(item) for item in (department_ids or [])})
+    if not normalized:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="请至少选择一个部门")
+    result = await db.execute(
+        select(Department.id).where(
+            Department.id.in_(normalized), Department.status == "active"
+        )
+    )
+    found = set(result.scalars().all())
+    if len(found) != len(normalized):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="指定部门包含不存在或已停用的部门",
+        )
+    return normalized
 
 
 def _audit(
@@ -68,6 +93,8 @@ def can_view_document(user: User, document: Document) -> bool:
         return False
     if user.role not in DEPARTMENT_VIEW_ROLES:
         return False
+    if document.visibility == "departments":
+        return user.department_id is not None and user.department_id in (document.department_ids or [])
     return document.department_id is not None and document.department_id == user.department_id
 
 
@@ -79,6 +106,8 @@ def visible_document_condition(user: User):
             Document.visibility == "public",
             (Document.visibility == "department")
             & (Document.department_id == user.department_id),
+            (Document.visibility == "departments")
+            & Document.department_scope.like(f"%,{user.department_id},%"),
         )
     return Document.visibility == "public"
 
@@ -117,9 +146,28 @@ async def _resolve_department(db: AsyncSession, department_id: int | None) -> De
     return department
 
 
-def _validate_visibility(user: User, visibility: str, department_id: int | None) -> None:
+def _validate_visibility(
+    user: User,
+    visibility: str,
+    department_id: int | None,
+    department_ids: list[int] | None = None,
+) -> None:
     if visibility not in VISIBILITIES:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="可见性不合法")
+    if visibility == "departments":
+        if user.role != "admin":
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="仅系统管理员可以指定部门范围")
+        if department_id is not None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY, detail="指定部门文档不能绑定单一部门"
+            )
+        if not department_ids:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="请至少选择一个部门")
+        return
+    if department_ids:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, detail="只有指定部门可见性可以设置多个部门"
+        )
     if visibility == "department" and department_id is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="部门内部文档必须选择归属部门")
     if visibility == "admin_only" and user.role != "admin":
@@ -150,6 +198,7 @@ async def create_document(
     title: str,
     doc_no: str | None,
     department_id: int | None,
+    department_ids: list[int] | None = None,
     visibility: str,
     owner_user_id: int | None,
     review_due_date: date | None,
@@ -159,8 +208,14 @@ async def create_document(
 ) -> Document:
     if user.role == "dept_admin" and kb.department_id != user.department_id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="无权限管理该知识库")
-    _validate_visibility(user, visibility, department_id)
-    department = await _resolve_department(db, department_id)
+    _validate_visibility(user, visibility, department_id, department_ids)
+    if visibility == "departments":
+        normalized_ids = await _resolve_department_ids(db, department_ids)
+        department = None
+        department_id = None
+    else:
+        normalized_ids = []
+        department = await _resolve_department(db, department_id)
     duplicated = await _find_duplicate_hash(db, file_hash)
     if duplicated is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="该文件已存在，请勿重复上传")
@@ -170,6 +225,8 @@ async def create_document(
         title=title or filename,
         doc_no=doc_no,
         department_id=department.id if department else None,
+        department_ids=normalized_ids or None,
+        department_scope=_department_scope(normalized_ids) or None,
         visibility=visibility,
         owner_user_id=owner_user_id or user.id,
         review_due_date=review_due_date,
@@ -257,6 +314,7 @@ async def update_document(
     title: str | None,
     doc_no: str | None,
     department_id: int | None,
+    department_ids: list[int] | None = None,
     visibility: str | None,
     owner_user_id: int | None,
     review_due_date: date | None,
@@ -264,8 +322,15 @@ async def update_document(
 ) -> Document:
     require_manage(user, document)
     target_visibility = visibility or document.visibility
-    target_department = department_id if department_id is not None else document.department_id
-    _validate_visibility(user, target_visibility, target_department)
+    if target_visibility == "departments":
+        raw_ids = department_ids if department_ids is not None else (document.department_ids or [])
+        _validate_visibility(user, target_visibility, None, raw_ids)
+        target_department_ids = await _resolve_department_ids(db, raw_ids)
+        target_department = None
+    else:
+        target_department_ids = []
+        target_department = department_id if department_id is not None else document.department_id
+        _validate_visibility(user, target_visibility, target_department, [])
     changes: list[str] = []
     if title is not None and title != document.title:
         document.title = title
@@ -274,13 +339,26 @@ async def update_document(
     if doc_no is not None and doc_no != document.doc_no:
         document.doc_no = doc_no
         changes.append("修改文号")
-    if department_id is not None and department_id != document.department_id:
-        department = await _resolve_department(db, department_id)
-        document.department_id = department.id if department else None
-        changes.append("修改归属部门")
     if visibility is not None and visibility != document.visibility:
         document.visibility = visibility
         changes.append("修改可见性")
+    if target_visibility == "departments":
+        if sorted(document.department_ids or []) != sorted(target_department_ids):
+            document.department_ids = target_department_ids
+            document.department_scope = _department_scope(target_department_ids)
+            changes.append("修改可见部门")
+        if document.department_id is not None:
+            document.department_id = None
+            changes.append("修改归属部门")
+    else:
+        if target_department != document.department_id:
+            department = await _resolve_department(db, target_department)
+            document.department_id = department.id if department else None
+            changes.append("修改归属部门")
+        if document.department_ids is not None or document.department_scope:
+            document.department_ids = None
+            document.department_scope = None
+            changes.append("清除可见部门")
     if owner_user_id is not None and owner_user_id != document.owner_user_id:
         document.owner_user_id = owner_user_id
         changes.append("修改责任人")
@@ -288,7 +366,10 @@ async def update_document(
         document.review_due_date = review_due_date
         changes.append("修改复核日期")
     document.updated_at = utcnow()
-    if "修改归属部门" in changes or "修改可见性" in changes:
+    if any(
+        item in changes
+        for item in ("修改归属部门", "修改可见性", "修改可见部门", "清除可见部门")
+    ):
         await bump_kb_epoch(db, document.kb_id)
     _audit(db, user, "update_document", "document", document.id, "；".join(changes) or "无变更", ip)
     await db.commit()
@@ -315,6 +396,8 @@ async def publish_version(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="归档文档不能发布")
     if document.visibility not in VISIBILITIES:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="请先设置文档可见性")
+    if document.visibility == "departments" and not document.department_ids:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="指定部门文档必须选择可见部门")
     if document.visibility == "department" and document.department_id is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="部门内部文档必须选择归属部门")
     if version.process_status != "completed" or version.chunk_count <= 0:
