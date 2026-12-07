@@ -30,58 +30,60 @@
         <el-button type="primary" @click="search">查询</el-button>
       </div>
 
-      <el-table :data="items" size="small" border max-height="480">
-      <el-table-column prop="username" label="用户名" min-width="150" />
-      <el-table-column prop="display_name" label="姓名" min-width="140" />
-      <el-table-column label="角色" width="110">
-        <template #default="{ row }">
-          <el-tag size="small" :type="roleType(row.role)">{{ roleLabels[row.role] || row.role }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="部门" min-width="160">
-        <template #default="{ row }">{{ departmentName(row) }}</template>
-      </el-table-column>
-      <el-table-column label="状态" width="90">
-        <template #default="{ row }">
-          <el-tag size="small" :type="row.status === 'active' ? 'success' : 'info'">
-            {{ row.status === 'active' ? '启用' : '禁用' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="最近登录" width="170">
-        <template #default="{ row }">{{ formatTime(row.last_login_at) || '从未登录' }}</template>
-      </el-table-column>
-      <el-table-column label="操作" width="250">
-        <template #default="{ row }">
-          <el-button link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
-          <el-button link type="primary" size="small" @click="openReset(row)">重置密码</el-button>
-          <el-button
-            v-if="row.status === 'active' && row.id !== auth.user?.id"
-            link
-            type="danger"
-            size="small"
-            @click="disable(row)"
-          >
-            禁用
-          </el-button>
-          <el-button
-            v-if="row.id !== auth.user?.id"
-            link
-            type="danger"
-            size="small"
-            @click="close(row)"
-          >
-            注销
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+      <div class="table-wrap">
+        <el-table :data="items" size="small" border height="100%">
+        <el-table-column prop="username" label="用户名" min-width="150" />
+        <el-table-column prop="display_name" label="姓名" min-width="140" />
+        <el-table-column label="角色" width="110">
+          <template #default="{ row }">
+            <el-tag size="small" :type="roleType(row.role)">{{ roleLabels[row.role] || row.role }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="部门" min-width="160">
+          <template #default="{ row }">{{ departmentName(row) }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="90">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.status === 'active' ? 'success' : 'info'">
+              {{ row.status === 'active' ? '启用' : '禁用' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="最近登录" width="170">
+          <template #default="{ row }">{{ formatTime(row.last_login_at) || '从未登录' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="250">
+          <template #default="{ row }">
+            <el-button link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
+            <el-button link type="primary" size="small" @click="openReset(row)">重置密码</el-button>
+            <el-button
+              v-if="row.status === 'active' && row.id !== auth.user?.id"
+              link
+              type="danger"
+              size="small"
+              @click="disable(row)"
+            >
+              禁用
+            </el-button>
+            <el-button
+              v-if="row.id !== auth.user?.id"
+              link
+              type="danger"
+              size="small"
+              @click="close(row)"
+            >
+              注销
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      </div>
     <el-pagination
       v-model:current-page="page"
       :page-size="pageSize"
       :total="total"
       layout="total, prev, pager, next"
-      style="margin-top: 12px"
+      class="pager"
       @current-change="load"
     />
     </section>
@@ -354,6 +356,8 @@ onActivated(async () => {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  flex: 1;
+  min-height: 0;
 }
 
 .panel {
@@ -361,6 +365,20 @@ onActivated(async () => {
   border: 1px solid #ebeef5;
   border-radius: 10px;
   padding: 14px 16px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.table-wrap {
+  flex: 1;
+  min-height: 0;
+}
+
+.pager {
+  margin-top: 12px;
+  flex: none;
 }
 
 .panel-head {
