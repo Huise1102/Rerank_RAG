@@ -24,9 +24,8 @@ def test_registry_contains_display_components():
         "message_strategy",
         "cache_badge",
         "agent_status",
-        "strategy_selector",
+        "qa_settings",
         "agent_switch",
-        "kb_selector",
     } <= keys
 
 
