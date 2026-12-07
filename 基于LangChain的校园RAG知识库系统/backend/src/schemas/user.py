@@ -43,7 +43,7 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(min_length=8, max_length=72)
 
 
-ROLE_PATTERN = "^(admin|dept_admin|staff|student)$"
+ROLE_PATTERN = "^(admin|dept_admin|staff|student|cadre)$"
 
 
 class UserCreateRequest(BaseModel):
