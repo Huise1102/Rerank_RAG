@@ -32,6 +32,7 @@
             <el-option label="部门管理员" value="dept_admin" />
             <el-option label="教职工" value="staff" />
             <el-option label="学生" value="student" />
+            <el-option label="干部" value="cadre" />
           </el-select>
         </el-form-item>
         <el-form-item>
