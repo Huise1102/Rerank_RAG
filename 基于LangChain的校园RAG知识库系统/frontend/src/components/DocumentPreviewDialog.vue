@@ -32,10 +32,29 @@
           class="doc-preview-frame"
           title="PDF 预览"
         />
-        <div v-else class="doc-preview-state">
-          <p>手机无法内嵌显示 PDF，可新窗口打开或下载后用本地软件查看。</p>
-          <el-button type="primary" size="small" @click="openExternal">打开原文</el-button>
-          <el-button size="small" @click="download">下载原文</el-button>
+        <div v-else class="doc-preview-mobile">
+          <div v-if="pdfLoading" class="doc-preview-state">
+            <p>正在加载 PDF 预览…</p>
+          </div>
+          <div v-else-if="pdfError" class="doc-preview-state">
+            <p>{{ pdfError }}</p>
+            <el-button type="primary" size="small" @click="openExternal">打开原文</el-button>
+            <el-button size="small" @click="download">下载原文</el-button>
+          </div>
+          <template v-else>
+            <div class="doc-preview-toolbar">
+              <el-button size="small" :disabled="pdfPage <= 1" @click="changePdfPage(-1)">
+                上一页
+              </el-button>
+              <span>第 {{ pdfPage }} / {{ pdfPages }} 页</span>
+              <el-button size="small" :disabled="pdfPage >= pdfPages" @click="changePdfPage(1)">
+                下一页
+              </el-button>
+            </div>
+            <div class="doc-preview-canvas-wrap">
+              <canvas ref="pdfCanvas" class="doc-preview-canvas"></canvas>
+            </div>
+          </template>
         </div>
       </template>
       <div
@@ -58,7 +77,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { previewVisibleDocument } from '../api/knowledge'
@@ -81,6 +100,21 @@ const blobUrl = ref('')
 const blobData = ref(null)
 const textContent = ref('')
 
+const pdfCanvas = ref(null)
+const pdfLoading = ref(false)
+const pdfError = ref('')
+const pdfPage = ref(1)
+const pdfPages = ref(0)
+
+const PDFJS_CDNS = [
+  'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy',
+  'https://unpkg.com/pdfjs-dist@4.10.38/legacy'
+]
+
+let pdfDocument = null
+let pdfRenderTask = null
+let pdfLibPromise = null
+
 const markdownHtml = computed(() => {
   try {
     return DOMPurify.sanitize(marked.parse(textContent.value || ''))
@@ -88,6 +122,129 @@ const markdownHtml = computed(() => {
     return ''
   }
 })
+
+async function loadPdfJs() {
+  if (pdfLibPromise) {
+    return pdfLibPromise
+  }
+  pdfLibPromise = (async () => {
+    let lastError = null
+    for (const base of PDFJS_CDNS) {
+      try {
+        const lib = await import(/* @vite-ignore */ `${base}/build/pdf.min.mjs`)
+        lib.GlobalWorkerOptions.workerSrc = `${base}/build/pdf.worker.min.mjs`
+        return lib
+      } catch (error) {
+        lastError = error
+      }
+    }
+    pdfLibPromise = null
+    throw lastError || new Error('PDF.js 加载失败')
+  })()
+  return pdfLibPromise
+}
+
+async function renderPdfPage(pageNumber) {
+  if (!pdfDocument || !pdfCanvas.value) {
+    return
+  }
+  if (pdfRenderTask) {
+    pdfRenderTask.cancel()
+    pdfRenderTask = null
+  }
+  const page = await pdfDocument.getPage(pageNumber)
+  const baseViewport = page.getViewport({ scale: 1 })
+  const containerWidth = pdfCanvas.value.parentElement?.clientWidth || window.innerWidth
+  const scale = Math.min(2.5, Math.max(0.5, (containerWidth - 24) / baseViewport.width))
+  const viewport = page.getViewport({ scale })
+  const canvas = pdfCanvas.value
+  const context = canvas.getContext('2d')
+  if (!context) {
+    throw new Error('无法创建画布')
+  }
+  const ratio = Math.min(3, Math.max(1, window.devicePixelRatio || 1))
+  canvas.width = Math.floor(viewport.width * ratio)
+  canvas.height = Math.floor(viewport.height * ratio)
+  canvas.style.width = '100%'
+  canvas.style.maxWidth = `${Math.floor(viewport.width)}px`
+  canvas.style.height = 'auto'
+  pdfRenderTask = page.render({
+    canvasContext: context,
+    viewport,
+    transform: ratio > 1 ? [ratio, 0, 0, ratio, 0, 0] : null
+  })
+  try {
+    await pdfRenderTask.promise
+  } catch (error) {
+    if (error?.name !== 'RenderingCancelledException') {
+      throw error
+    }
+  } finally {
+    pdfRenderTask = null
+  }
+}
+
+async function renderPdf() {
+  if (!props.mobile || kind.value !== 'pdf' || !blobData.value) {
+    return
+  }
+  pdfLoading.value = true
+  pdfError.value = ''
+  try {
+    const lib = await loadPdfJs()
+    const data = new Uint8Array(await blobData.value.arrayBuffer())
+    const doc = await lib.getDocument({ data }).promise
+    if (!props.modelValue) {
+      doc.destroy()
+      return
+    }
+    pdfDocument = doc
+    pdfPages.value = doc.numPages
+    pdfPage.value = 1
+    // 先让加载占位退出，确保 canvas 已经挂载，再渲染第一页
+    pdfLoading.value = false
+    await nextTick()
+    await renderPdfPage(1)
+  } catch (error) {
+    if (props.modelValue) {
+      pdfError.value = 'PDF 预览加载失败，可打开原文或下载查看'
+    }
+  } finally {
+    pdfLoading.value = false
+  }
+}
+
+async function changePdfPage(delta) {
+  const target = pdfPage.value + delta
+  if (target < 1 || target > pdfPages.value) {
+    return
+  }
+  pdfPage.value = target
+  try {
+    await renderPdfPage(target)
+  } catch (error) {
+    pdfError.value = 'PDF 页面加载失败，可打开原文或下载查看'
+  }
+}
+
+function destroyPdf() {
+  if (pdfRenderTask) {
+    try {
+      pdfRenderTask.cancel()
+    } catch {
+      // 取消渲染无需处理
+    }
+    pdfRenderTask = null
+  }
+  if (pdfDocument) {
+    pdfDocument.destroy()
+    pdfDocument = null
+  }
+  pdfLoading.value = false
+  pdfError.value = ''
+  pdfPage.value = 1
+  pdfPages.value = 0
+}
 
 function revokeUrl() {
   if (blobUrl.value) {
@@ -97,6 +254,7 @@ function revokeUrl() {
 }
 
 function cleanup() {
+  destroyPdf()
   revokeUrl()
   blobData.value = null
   textContent.value = ''
@@ -124,6 +282,9 @@ async function load() {
         new Blob([blob], { type: 'application/pdf' })
       )
       kind.value = 'pdf'
+      if (props.mobile) {
+        await renderPdf()
+      }
     } else if (fileType === 'md') {
       textContent.value = await blob.text()
       kind.value = 'markdown'
@@ -180,6 +341,8 @@ watch(
     }
   }
 )
+
+onBeforeUnmount(destroyPdf)
 </script>
 
 <style scoped>
@@ -203,6 +366,39 @@ watch(
   border: none;
   border-radius: 6px;
   background: #f5f7fa;
+}
+
+.doc-preview-mobile {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.doc-preview-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #606266;
+  font-size: 13px;
+}
+
+.doc-preview-canvas-wrap {
+  max-height: 65vh;
+  overflow: auto;
+  padding: 8px;
+  border-radius: 6px;
+  background: #f5f7fa;
+  text-align: center;
+}
+
+.doc-preview-canvas {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+  background: #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
 }
 
 .doc-preview-text {
