@@ -89,6 +89,25 @@ class AuthSession(Base):
     __table_args__ = (Index("ix_auth_sessions_user_id", "user_id"),)
 
 
+class UserAgreement(Base):
+    __tablename__ = "user_agreements"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    agreement_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    client: Mapped[str] = mapped_column(String(20), nullable=False, default="user")
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    agreed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "agreement_version", name="uq_user_agreements_user_version"),
+        Index("ix_user_agreements_version", "agreement_version"),
+    )
+
+
 class KnowledgeBase(Base):
     __tablename__ = "knowledge_bases"
 
