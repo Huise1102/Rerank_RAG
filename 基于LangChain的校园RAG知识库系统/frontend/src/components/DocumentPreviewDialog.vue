@@ -43,25 +43,78 @@
           </div>
           <template v-else>
             <div class="doc-preview-toolbar">
-              <el-button size="small" :disabled="pdfPage <= 1" @click="jumpToPage(pdfPage - 1)">
+              <el-button
+                size="small"
+                :disabled="pageRendering || pdfPage <= 1"
+                @click="jumpToPage(pdfPage - 1)"
+              >
                 上一页
               </el-button>
               <span>第 {{ pdfPage }} / {{ pdfPages }} 页</span>
-              <el-button size="small" :disabled="pdfPage >= pdfPages" @click="jumpToPage(pdfPage + 1)">
+              <el-button
+                size="small"
+                :disabled="pageRendering || pdfPage >= pdfPages"
+                @click="jumpToPage(pdfPage + 1)"
+              >
                 下一页
               </el-button>
+              <el-button size="small" @click="toggleMode">
+                {{ pdfMode === 'single' ? '连续滚动' : '单页模式' }}
+              </el-button>
             </div>
-            <div ref="pagesContainer" class="doc-preview-pages" @scroll.passive="onScroll">
+            <div class="doc-preview-zoombar">
+              <el-button
+                size="small"
+                circle
+                :disabled="pageRendering || pdfZoom <= 0.5"
+                @click="changeZoom(-0.25)"
+              >
+                －
+              </el-button>
+              <span class="doc-preview-zoomvalue">{{ Math.round(pdfZoom * 100) }}%</span>
+              <el-button
+                size="small"
+                circle
+                :disabled="pageRendering || pdfZoom >= 3"
+                @click="changeZoom(0.25)"
+              >
+                ＋
+              </el-button>
+              <el-button size="small" :disabled="pageRendering" @click="resetZoom">适应</el-button>
+              <span
+                v-if="
+                  (pdfMode === 'single' && widePage) ||
+                  (pdfMode === 'continuous' && continuousHasWide)
+                "
+                class="doc-preview-zoomhint"
+              >
+                宽幅页面，可左右拖动
+              </span>
+            </div>
+            <div
+              v-if="pdfMode === 'single'"
+              ref="pageContainer"
+              v-loading="pageRendering"
+              class="doc-preview-single"
+            >
+              <canvas ref="pageCanvas" class="doc-preview-single-canvas"></canvas>
+            </div>
+            <div
+              v-else
+              ref="continuousContainer"
+              class="doc-preview-continuous"
+              @scroll.passive="onContinuousScroll"
+            >
               <div
-                v-for="slot in pageSlots"
+                v-for="slot in continuousSlots"
                 :key="slot.num"
-                :ref="(element) => setPageRef(slot.num, element)"
+                :ref="(element) => setContinuousPageRef(slot.num, element)"
                 class="doc-preview-page"
-                :style="{ aspectRatio: `${slot.w} / ${slot.h}` }"
+                :style="{ width: `${slot.width}px`, height: `${slot.height}px` }"
               >
                 <canvas
-                  :ref="(element) => setCanvasRef(slot.num, element)"
-                  class="doc-preview-canvas"
+                  :ref="(element) => setContinuousCanvasRef(slot.num, element)"
+                  class="doc-preview-page-canvas"
                 ></canvas>
               </div>
             </div>
@@ -111,29 +164,36 @@ const blobUrl = ref('')
 const blobData = ref(null)
 const textContent = ref('')
 
-const pagesContainer = ref(null)
-const pageSlots = ref([])
+const pageContainer = ref(null)
+const pageCanvas = ref(null)
 const pdfLoading = ref(false)
+const pageRendering = ref(false)
 const pdfError = ref('')
 const pdfPage = ref(1)
 const pdfPages = ref(0)
+const pdfZoom = ref(1)
+const widePage = ref(false)
+const pdfMode = ref('single')
+const continuousContainer = ref(null)
+const continuousSlots = ref([])
+const continuousHasWide = ref(false)
 
 const PDFJS_CDNS = [
   'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy',
   'https://unpkg.com/pdfjs-dist@4.10.38/legacy'
 ]
 
-// 只渲染视口附近的页面，远离视口的页面释放画布，避免长文档占满内存
-const RENDER_BUFFER = 1.5
-const KEEP_BUFFER = 4
-
 let pdfDocument = null
 let pdfLibPromise = null
-let scrollRaf = 0
-const pageRefs = new Map()
-const canvasRefs = new Map()
-const renderedPages = new Set()
-const pendingPages = new Set()
+let renderToken = 0
+let continuousObserver = null
+let continuousScrollRaf = 0
+let continuousBuildToken = 0
+const continuousPageRefs = new Map()
+const continuousCanvasRefs = new Map()
+const continuousRendered = new Set()
+const continuousPending = new Set()
+const continuousTasks = new Map()
 
 const markdownHtml = computed(() => {
   try {
@@ -164,37 +224,30 @@ async function loadPdfJs() {
   return pdfLibPromise
 }
 
-function setPageRef(pageNumber, element) {
-  if (element) {
-    pageRefs.set(pageNumber, element)
-  } else {
-    pageRefs.delete(pageNumber)
-  }
-}
-
-function setCanvasRef(pageNumber, element) {
-  if (element) {
-    canvasRefs.set(pageNumber, element)
-  } else {
-    canvasRefs.delete(pageNumber)
-  }
-}
-
-async function renderPageInto(pageNumber) {
-  if (!pdfDocument || renderedPages.has(pageNumber) || pendingPages.has(pageNumber)) {
+async function renderCurrentPage(resetScroll = false) {
+  if (!pdfDocument || pageRendering.value) {
     return
   }
-  const canvas = canvasRefs.get(pageNumber)
-  const slot = pageRefs.get(pageNumber)
-  if (!canvas || !slot) {
+  const canvas = pageCanvas.value
+  const container = pageContainer.value
+  if (!canvas || !container) {
     return
   }
-  pendingPages.add(pageNumber)
+  const token = ++renderToken
+  pageRendering.value = true
   try {
-    const page = await pdfDocument.getPage(pageNumber)
+    const page = await pdfDocument.getPage(pdfPage.value)
     const baseViewport = page.getViewport({ scale: 1 })
-    const width = slot.clientWidth || window.innerWidth
-    const scale = Math.min(2.4, Math.max(0.4, (width - 2) / baseViewport.width))
+    const availWidth = container.clientWidth > 40 ? container.clientWidth - 12 : window.innerWidth - 24
+    const availHeight =
+      container.clientHeight > 40 ? container.clientHeight - 12 : window.innerHeight * 0.6
+    const isWide = baseViewport.width > baseViewport.height * 1.15
+    widePage.value = isWide
+    const fitWidth = availWidth / baseViewport.width
+    const fitHeight = availHeight / baseViewport.height
+    // 宽幅页面按高度铺满，允许左右拖动；普通页面按宽度铺满
+    const fitScale = isWide ? fitHeight : fitWidth
+    const scale = Math.max(0.2, fitScale * pdfZoom.value)
     const viewport = page.getViewport({ scale })
     const context = canvas.getContext('2d')
     if (!context) {
@@ -203,6 +256,8 @@ async function renderPageInto(pageNumber) {
     const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
     canvas.width = Math.floor(viewport.width * dpr)
     canvas.height = Math.floor(viewport.height * dpr)
+    canvas.style.width = `${Math.floor(viewport.width)}px`
+    canvas.style.height = `${Math.floor(viewport.height)}px`
     const task = page.render({
       canvasContext: context,
       viewport,
@@ -215,84 +270,295 @@ async function renderPageInto(pageNumber) {
         throw error
       }
     }
-    // 用真实页面比例校正占位高度，减少翻页时的跳动
-    slot.style.aspectRatio = `${Math.round(baseViewport.width)} / ${Math.round(baseViewport.height)}`
-    renderedPages.add(pageNumber)
+    if (resetScroll) {
+      container.scrollTo({ top: 0, left: 0 })
+    }
   } catch (error) {
-    // 渲染失败保留占位，滚动回该页时会再次尝试
+    // 单页渲染失败时保留画布，切换页面会重新尝试
   } finally {
-    pendingPages.delete(pageNumber)
+    if (token === renderToken) {
+      pageRendering.value = false
+    }
   }
 }
 
-function releasePage(pageNumber) {
-  const canvas = canvasRefs.get(pageNumber)
-  if (canvas) {
-    canvas.width = 0
-    canvas.height = 0
+async function changeZoom(delta) {
+  const next = Math.min(3, Math.max(0.5, Math.round((pdfZoom.value + delta) * 100) / 100))
+  if (next === pdfZoom.value) {
+    return
   }
-  renderedPages.delete(pageNumber)
+  pdfZoom.value = next
+  if (pdfMode.value === 'continuous') {
+    const page = pdfPage.value
+    await buildContinuousPages()
+    await nextTick()
+    scrollToContinuousPage(page)
+    return
+  }
+  renderCurrentPage()
 }
 
-function updateActivePage() {
-  const container = pagesContainer.value
+async function resetZoom() {
+  if (pdfZoom.value === 1) {
+    return
+  }
+  pdfZoom.value = 1
+  if (pdfMode.value === 'continuous') {
+    const page = pdfPage.value
+    await buildContinuousPages()
+    await nextTick()
+    scrollToContinuousPage(page)
+    return
+  }
+  renderCurrentPage()
+}
+
+async function toggleMode() {
+  const target = pdfMode.value === 'single' ? 'continuous' : 'single'
+  pdfMode.value = target
+  await nextTick()
+  if (target === 'continuous') {
+    await buildContinuousPages()
+    await nextTick()
+    scrollToContinuousPage(pdfPage.value)
+    return
+  }
+  teardownContinuous()
+  await nextTick()
+  renderCurrentPage(true)
+}
+
+function stopContinuousRendering() {
+  continuousBuildToken += 1
+  if (continuousObserver) {
+    continuousObserver.disconnect()
+    continuousObserver = null
+  }
+  if (continuousScrollRaf) {
+    cancelAnimationFrame(continuousScrollRaf)
+    continuousScrollRaf = 0
+  }
+  continuousRendered.clear()
+  continuousPending.clear()
+  for (const task of continuousTasks.values()) {
+    try {
+      task.cancel()
+    } catch (error) {
+      // 渲染任务可能已经结束
+    }
+  }
+  continuousTasks.clear()
+  return continuousBuildToken
+}
+
+function teardownContinuous() {
+  stopContinuousRendering()
+  continuousPageRefs.clear()
+  continuousCanvasRefs.clear()
+  continuousSlots.value = []
+  continuousHasWide.value = false
+}
+
+async function buildContinuousPages() {
+  if (!pdfDocument || pdfMode.value !== 'continuous') {
+    return
+  }
+  const container = continuousContainer.value
   if (!container) {
     return
   }
-  const probe = container.scrollTop + container.clientHeight * 0.4
-  let current = pdfPage.value
-  for (const slot of pageSlots.value) {
-    const element = pageRefs.get(slot.num)
-    if (!element) {
-      continue
+  const token = stopContinuousRendering()
+  const availWidth = container.clientWidth > 40 ? container.clientWidth - 12 : window.innerWidth - 24
+  const availHeight =
+    container.clientHeight > 40 ? container.clientHeight - 12 : window.innerHeight * 0.6
+  const slots = []
+  let hasWide = false
+  for (let num = 1; num <= pdfDocument.numPages; num += 1) {
+    const page = await pdfDocument.getPage(num)
+    if (token !== continuousBuildToken) {
+      return
     }
-    if (element.offsetTop <= probe && element.offsetTop + element.offsetHeight > probe) {
-      current = slot.num
-      break
-    }
+    const base = page.getViewport({ scale: 1 })
+    const isWide = base.width > base.height * 1.15
+    hasWide = hasWide || isWide
+    const fitScale = isWide ? availHeight / base.height : availWidth / base.width
+    const scale = Math.max(0.2, fitScale * pdfZoom.value)
+    slots.push({
+      num,
+      width: Math.floor(base.width * scale),
+      height: Math.floor(base.height * scale)
+    })
   }
-  if (current !== pdfPage.value) {
-    pdfPage.value = current
-  }
-}
-
-function renderVisiblePages() {
-  const container = pagesContainer.value
-  if (!container || !pdfDocument) {
+  if (token !== continuousBuildToken) {
     return
   }
-  const height = container.clientHeight || 1
-  const top = container.scrollTop
-  const renderMin = top - height * RENDER_BUFFER
-  const renderMax = top + height * (1 + RENDER_BUFFER)
-  const keepMin = top - height * KEEP_BUFFER
-  const keepMax = top + height * (1 + KEEP_BUFFER)
-  for (const slot of pageSlots.value) {
-    const element = pageRefs.get(slot.num)
-    if (!element) {
-      continue
+  continuousHasWide.value = hasWide
+  continuousSlots.value = slots
+  await nextTick()
+  if (token !== continuousBuildToken) {
+    return
+  }
+  setupContinuousObserver()
+  renderContinuousPage(pdfPage.value)
+}
+
+function setupContinuousObserver() {
+  const container = continuousContainer.value
+  if (!container) {
+    return
+  }
+  if (typeof IntersectionObserver === 'undefined') {
+    for (const slot of continuousSlots.value) {
+      renderContinuousPage(slot.num)
     }
-    const slotTop = element.offsetTop
-    const slotBottom = slotTop + element.offsetHeight
-    const inRender = slotBottom >= renderMin && slotTop <= renderMax
-    if (inRender) {
-      if (!renderedPages.has(slot.num)) {
-        renderPageInto(slot.num)
+    return
+  }
+  continuousObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) {
+          continue
+        }
+        const num = Number(entry.target.getAttribute('data-page'))
+        if (num) {
+          renderContinuousPage(num)
+        }
       }
-    } else if (renderedPages.has(slot.num) && (slotBottom < keepMin || slotTop > keepMax)) {
-      releasePage(slot.num)
-    }
+    },
+    { root: container, rootMargin: '120% 0px' }
+  )
+  for (const [num, element] of continuousPageRefs) {
+    element.setAttribute('data-page', String(num))
+    continuousObserver.observe(element)
   }
-  updateActivePage()
 }
 
-function onScroll() {
-  if (scrollRaf) {
+function setContinuousPageRef(num, element) {
+  if (element) {
+    continuousPageRefs.set(num, element)
+    if (continuousObserver) {
+      element.setAttribute('data-page', String(num))
+      continuousObserver.observe(element)
+    }
+  } else {
+    continuousPageRefs.delete(num)
+  }
+}
+
+function setContinuousCanvasRef(num, element) {
+  if (element) {
+    continuousCanvasRefs.set(num, element)
+  } else {
+    continuousCanvasRefs.delete(num)
+  }
+}
+
+async function renderContinuousPage(num) {
+  if (!pdfDocument || continuousRendered.has(num) || continuousPending.has(num)) {
     return
   }
-  scrollRaf = requestAnimationFrame(() => {
-    scrollRaf = 0
-    renderVisiblePages()
+  const slot = continuousSlots.value.find((item) => item.num === num)
+  const canvas = continuousCanvasRefs.get(num)
+  if (!slot || !canvas) {
+    return
+  }
+  continuousPending.add(num)
+  const token = continuousBuildToken
+  try {
+    const page = await pdfDocument.getPage(num)
+    if (token !== continuousBuildToken) {
+      return
+    }
+    const base = page.getViewport({ scale: 1 })
+    const scale = slot.width / base.width
+    const viewport = page.getViewport({ scale })
+    const context = canvas.getContext('2d')
+    if (!context) {
+      throw new Error('无法创建画布')
+    }
+    const dpr = Math.min(1.75, Math.max(1, window.devicePixelRatio || 1))
+    canvas.width = Math.floor(viewport.width * dpr)
+    canvas.height = Math.floor(viewport.height * dpr)
+    const task = page.render({
+      canvasContext: context,
+      viewport,
+      transform: dpr > 1 ? [dpr, 0, 0, dpr, 0, 0] : null
+    })
+    continuousTasks.set(num, task)
+    try {
+      await task.promise
+    } catch (error) {
+      if (error?.name !== 'RenderingCancelledException') {
+        throw error
+      }
+    } finally {
+      if (continuousTasks.get(num) === task) {
+        continuousTasks.delete(num)
+      }
+    }
+    if (token === continuousBuildToken) {
+      continuousRendered.add(num)
+    }
+  } catch (error) {
+    // 单页渲染失败时保留空白占位，滚动回该页会重试
+  } finally {
+    continuousPending.delete(num)
+  }
+}
+
+function scrollToContinuousPage(num, smooth = false) {
+  const container = continuousContainer.value
+  const element = continuousPageRefs.get(num)
+  if (!container || !element) {
+    return
+  }
+  container.scrollTo({
+    top: Math.max(0, element.offsetTop - 6),
+    behavior: smooth ? 'smooth' : 'auto'
+  })
+}
+
+function onContinuousScroll() {
+  if (continuousScrollRaf) {
+    return
+  }
+  continuousScrollRaf = requestAnimationFrame(() => {
+    continuousScrollRaf = 0
+    const container = continuousContainer.value
+    if (!container) {
+      return
+    }
+    const probe = container.scrollTop + container.clientHeight * 0.4
+    let current = pdfPage.value
+    for (const slot of continuousSlots.value) {
+      const element = continuousPageRefs.get(slot.num)
+      if (!element) {
+        continue
+      }
+      if (element.offsetTop <= probe && element.offsetTop + element.offsetHeight > probe) {
+        current = slot.num
+        break
+      }
+    }
+    if (current !== pdfPage.value) {
+      pdfPage.value = current
+    }
+    const keepFrom = container.scrollTop - container.clientHeight * 2
+    const keepTo = container.scrollTop + container.clientHeight * 3
+    for (const num of Array.from(continuousRendered)) {
+      const element = continuousPageRefs.get(num)
+      if (!element) {
+        continue
+      }
+      if (element.offsetTop + element.offsetHeight < keepFrom || element.offsetTop > keepTo) {
+        const canvas = continuousCanvasRefs.get(num)
+        if (canvas) {
+          canvas.width = 0
+          canvas.height = 0
+        }
+        continuousRendered.delete(num)
+      }
+    }
   })
 }
 
@@ -313,17 +579,14 @@ async function renderPdf() {
     pdfDocument = doc
     pdfPages.value = doc.numPages
     pdfPage.value = 1
-    const firstPage = await doc.getPage(1)
-    const baseViewport = firstPage.getViewport({ scale: 1 })
-    pageSlots.value = Array.from({ length: doc.numPages }, (_, index) => ({
-      num: index + 1,
-      w: Math.round(baseViewport.width),
-      h: Math.round(baseViewport.height)
-    }))
-    // 先让加载占位退出，确保画布挂载后再按视口渲染
+    // 先让加载占位退出，确保画布挂载后再渲染
     pdfLoading.value = false
     await nextTick()
-    renderVisiblePages()
+    if (pdfMode.value === 'continuous') {
+      await buildContinuousPages()
+    } else {
+      await renderCurrentPage(true)
+    }
   } catch (error) {
     if (props.modelValue) {
       pdfError.value = 'PDF 预览加载失败，可打开原文或下载查看'
@@ -337,33 +600,32 @@ function jumpToPage(target) {
   if (target < 1 || target > pdfPages.value) {
     return
   }
-  const container = pagesContainer.value
-  const element = pageRefs.get(target)
-  if (!container || !element) {
+  if (pdfMode.value === 'continuous') {
+    pdfPage.value = target
+    scrollToContinuousPage(target, true)
     return
   }
-  container.scrollTo({ top: Math.max(0, element.offsetTop - 6), behavior: 'smooth' })
+  if (pageRendering.value) {
+    return
+  }
   pdfPage.value = target
+  renderCurrentPage(true)
 }
 
 function destroyPdf() {
-  if (scrollRaf) {
-    cancelAnimationFrame(scrollRaf)
-    scrollRaf = 0
-  }
+  renderToken += 1
+  teardownContinuous()
   if (pdfDocument) {
     pdfDocument.destroy()
     pdfDocument = null
   }
-  pageSlots.value = []
-  pageRefs.clear()
-  canvasRefs.clear()
-  renderedPages.clear()
-  pendingPages.clear()
   pdfLoading.value = false
+  pageRendering.value = false
   pdfError.value = ''
   pdfPage.value = 1
   pdfPages.value = 0
+  pdfZoom.value = 1
+  widePage.value = false
 }
 
 function revokeUrl() {
@@ -458,6 +720,8 @@ watch(
   ([visible]) => {
     if (visible) {
       load()
+    } else {
+      destroyPdf()
     }
   }
 )
@@ -466,10 +730,12 @@ function handleResize() {
   if (!props.mobile || !pdfDocument) {
     return
   }
-  for (const pageNumber of Array.from(renderedPages)) {
-    releasePage(pageNumber)
+  if (pdfMode.value === 'continuous') {
+    const page = pdfPage.value
+    buildContinuousPages().then(() => scrollToContinuousPage(page))
+    return
   }
-  renderVisiblePages()
+  renderCurrentPage()
 }
 
 onMounted(() => {
@@ -522,16 +788,58 @@ onBeforeUnmount(() => {
   flex: none;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 12px;
   color: #606266;
   font-size: 13px;
 }
 
-.doc-preview-pages {
+.doc-preview-zoombar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #606266;
+  font-size: 13px;
+}
+
+.doc-preview-zoomvalue {
+  min-width: 48px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-preview-zoomhint {
+  color: #8a94a6;
+  font-size: 12px;
+}
+
+.doc-preview-single {
   position: relative;
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  display: block;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px;
+  border-radius: 6px;
+  background: #eef1f5;
+}
+
+.doc-preview-single-canvas {
+  display: block;
+  margin: 0 auto;
+  background: #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12);
+}
+
+.doc-preview-continuous {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   -webkit-overflow-scrolling: touch;
   padding: 6px;
   border-radius: 6px;
@@ -540,24 +848,20 @@ onBeforeUnmount(() => {
 
 .doc-preview-page {
   position: relative;
-  width: 100%;
   margin: 0 auto 10px;
   overflow: hidden;
   background: #ffffff;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.1);
 }
 
 .doc-preview-page:last-child {
   margin-bottom: 0;
 }
 
-.doc-preview-canvas {
-  position: absolute;
-  inset: 0;
+.doc-preview-page-canvas {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
   background: #ffffff;
 }
 
