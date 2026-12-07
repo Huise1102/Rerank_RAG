@@ -92,6 +92,11 @@
       <el-table-column label="处理人" width="110">
         <template #default="{ row }">{{ row.handler_id ? '管理员' : '未受理' }}</template>
       </el-table-column>
+      <el-table-column label="操作" width="90" fixed="right">
+        <template #default="{ row }">
+          <el-button link type="danger" size="small" @click.stop="removeTicket(row)">删除</el-button>
+        </template>
+      </el-table-column>
     </el-table>
     <el-pagination
       v-model:current-page="page"
@@ -208,7 +213,7 @@
 
 <script setup>
 import { computed, onActivated, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Bell,
   Calendar,
@@ -221,6 +226,7 @@ import {
   adminFeedbackDetail,
   adminFeedbackList,
   adminFeedbackStats,
+  deleteFeedback,
   handleFeedback
 } from '../../api/feedback'
 import { listDepartments } from '../../api/admin'
@@ -394,6 +400,28 @@ function reset() {
 async function openDetail(row) {
   detail.value = await adminFeedbackDetail(row.id)
   drawer.value = true
+}
+
+async function removeTicket(row) {
+  try {
+    await ElMessageBox.confirm(
+      `确定删除工单 ${row.ticket_no} 吗？删除后不可恢复。`,
+      '删除工单',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  await deleteFeedback(row.id)
+  ElMessage.success('工单已删除')
+  if (detail.value?.id === row.id) {
+    drawer.value = false
+    detail.value = null
+  }
+  if (items.value.length === 1 && page.value > 1) {
+    page.value -= 1
+  }
+  await load()
 }
 
 async function refreshDetail() {
