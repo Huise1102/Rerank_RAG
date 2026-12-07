@@ -8,6 +8,7 @@ import {
 const VISIBILITY_LABELS = {
   public: '全校公开',
   department: '部门内部',
+  departments: '指定部门',
   admin_only: '仅管理员'
 }
 
