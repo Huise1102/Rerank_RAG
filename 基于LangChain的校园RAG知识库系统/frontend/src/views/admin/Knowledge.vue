@@ -15,8 +15,8 @@
         <div class="muted">{{ kb.description || '暂无描述' }}</div>
         <div style="margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap">
           <el-tag size="small" :type="kbStatusType(kb.status)">{{ kbStatusLabel(kb.status) }}</el-tag>
-          <el-tag size="small" :type="kb.visibility === 'public' ? 'success' : 'warning'">
-            {{ kb.visibility === 'public' ? '全校公开' : '部门内部' }}
+          <el-tag size="small" :type="kbVisibilityType(kb.visibility)">
+            {{ kbVisibilityLabel(kb.visibility) }}
           </el-tag>
           <el-tag size="small" type="info">{{ strategyLabel(kb.chunk_strategy) }}</el-tag>
         </div>
@@ -44,6 +44,7 @@
           <el-select v-model="filters.visibility" placeholder="可见性" clearable style="width: 140px" @change="loadDocuments">
             <el-option label="公开" value="public" />
             <el-option label="部门内部" value="department" />
+            <el-option label="指定部门" value="departments" />
             <el-option label="仅管理员" value="admin_only" />
           </el-select>
           <el-select v-model="filters.lifecycle" placeholder="生命周期" clearable style="width: 140px" @change="loadDocuments">
@@ -55,24 +56,27 @@
           <el-button type="primary" @click="loadDocuments">查询</el-button>
         </div>
 
-        <el-table :data="documents" size="small" border max-height="520">
-          <el-table-column prop="title" label="标题" min-width="180" show-overflow-tooltip />
-          <el-table-column prop="doc_no" label="文号" width="140" show-overflow-tooltip />
-          <el-table-column label="可见性" width="100">
+        <el-table :data="documents" size="small" border max-height="520" style="width: 100%" table-layout="fixed">
+          <el-table-column label="标题 / 文号" min-width="200">
+            <template #default="{ row }">
+              <div class="doc-title">{{ row.title }}</div>
+              <div class="doc-meta">
+                {{ row.doc_no || '无文号' }}
+                <span v-if="row.version"> · {{ row.version.version_label }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="可见性" width="80">
             <template #default="{ row }">
               <el-tag size="small" :type="visibilityType(row.visibility)">{{ visibilityLabel(row.visibility) }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="归属部门" width="110">
-            <template #default="{ row }">{{ row.department_name || '全校' }}</template>
-          </el-table-column>
-          <el-table-column label="当前版本" width="100">
+          <el-table-column label="归属部门" width="90">
             <template #default="{ row }">
-              <div v-if="row.version">{{ row.version.version_label }}</div>
-              <span v-else class="muted">无</span>
+              {{ row.visibility === 'departments' ? `指定部门（${(row.department_ids || []).length}）` : (row.department_name || '全校') }}
             </template>
           </el-table-column>
-          <el-table-column label="生命周期" width="100">
+          <el-table-column label="生命周期" width="80">
             <template #default="{ row }">
               <el-tag v-if="row.version" size="small" :type="lifecycleType(row.version.lifecycle_status)">
                 {{ lifecycleLabel(row.version.lifecycle_status) }}
@@ -80,13 +84,15 @@
               <span v-else class="muted">未发布</span>
             </template>
           </el-table-column>
-          <el-table-column prop="chunk_count" label="分块" width="80" />
-          <el-table-column label="操作" width="210">
+          <el-table-column prop="chunk_count" label="分块" width="55" />
+          <el-table-column label="操作" width="170">
             <template #default="{ row }">
-              <el-button v-if="row.file_type === 'pdf'" link type="primary" size="small" @click="openPreview(row)">预览</el-button>
-              <el-button link type="primary" size="small" @click="openDetail(row)">版本</el-button>
-              <el-button link type="primary" size="small" @click="openEditDialog(row)">编辑</el-button>
-              <el-button link type="danger" size="small" @click="removeDocument(row)">删除</el-button>
+              <div class="doc-actions">
+                <el-button v-if="row.file_type === 'pdf'" link type="primary" size="small" @click="openPreview(row)">预览</el-button>
+                <el-button link type="primary" size="small" @click="openDetail(row)">版本</el-button>
+                <el-button link type="primary" size="small" @click="openEditDialog(row)">编辑</el-button>
+                <el-button link type="danger" size="small" @click="removeDocument(row)">删除</el-button>
+              </div>
             </template>
           </el-table-column>
         </el-table>
@@ -114,10 +120,22 @@
         <el-form-item label="可见性" required>
           <el-select v-model="kbForm.visibility" style="width: 100%" @change="onVisibilityChange">
             <el-option label="部门内部" value="department" />
+            <el-option v-if="isAdmin" label="指定部门" value="departments" />
             <el-option v-if="isAdmin" label="全校公开" value="public" />
           </el-select>
         </el-form-item>
-        <el-form-item label="归属部门" :required="kbForm.visibility === 'department'">
+        <el-form-item v-if="kbForm.visibility === 'departments'" label="可见部门" required>
+          <el-select
+            v-model="kbForm.department_ids"
+            multiple
+            filterable
+            placeholder="请选择可见部门"
+            style="width: 100%"
+          >
+            <el-option v-for="item in departments" :key="item.id" :label="item.name" :value="item.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-else label="归属部门" :required="kbForm.visibility === 'department'">
           <el-select
             v-model="kbForm.department_id"
             :disabled="kbForm.visibility === 'public' || !isAdmin"
@@ -174,16 +192,22 @@
         <el-form-item label="文号">
           <el-input v-model="uploadForm.doc_no" maxlength="100" />
         </el-form-item>
-        <el-form-item label="归属部门">
-          <el-select v-model="uploadForm.department_id" clearable style="width: 100%">
+        <el-form-item label="可见性" required>
+          <el-select v-model="uploadForm.visibility" style="width: 100%" @change="onUploadVisibilityChange">
+            <el-option label="公开" value="public" />
+            <el-option label="部门内部" value="department" />
+            <el-option v-if="isAdmin" label="指定部门" value="departments" />
+            <el-option v-if="isAdmin" label="仅管理员" value="admin_only" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="uploadForm.visibility === 'departments'" label="可见部门" required>
+          <el-select v-model="uploadForm.department_ids" multiple filterable placeholder="请选择可见部门" style="width: 100%">
             <el-option v-for="item in departments" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="可见性" required>
-          <el-select v-model="uploadForm.visibility" style="width: 100%">
-            <el-option label="公开" value="public" />
-            <el-option label="部门内部" value="department" />
-            <el-option v-if="isAdmin" label="仅管理员" value="admin_only" />
+        <el-form-item v-else label="归属部门">
+          <el-select v-model="uploadForm.department_id" clearable style="width: 100%">
+            <el-option v-for="item in departments" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="版本号">
@@ -278,16 +302,22 @@
         <el-form-item label="文号">
           <el-input v-model="editForm.doc_no" maxlength="100" />
         </el-form-item>
-        <el-form-item label="归属部门">
-          <el-select v-model="editForm.department_id" clearable style="width: 100%">
+        <el-form-item label="可见性">
+          <el-select v-model="editForm.visibility" style="width: 100%" @change="onEditVisibilityChange">
+            <el-option label="公开" value="public" />
+            <el-option label="部门内部" value="department" />
+            <el-option v-if="isAdmin" label="指定部门" value="departments" />
+            <el-option v-if="isAdmin" label="仅管理员" value="admin_only" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="editForm.visibility === 'departments'" label="可见部门" required>
+          <el-select v-model="editForm.department_ids" multiple filterable placeholder="请选择可见部门" style="width: 100%">
             <el-option v-for="item in departments" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="可见性">
-          <el-select v-model="editForm.visibility" style="width: 100%">
-            <el-option label="公开" value="public" />
-            <el-option label="部门内部" value="department" />
-            <el-option v-if="isAdmin" label="仅管理员" value="admin_only" />
+        <el-form-item v-else label="归属部门">
+          <el-select v-model="editForm.department_id" clearable style="width: 100%">
+            <el-option v-for="item in departments" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="复核日期">
@@ -387,6 +417,7 @@ const kbForm = reactive({
   description: '',
   status: 'published',
   department_id: null,
+  department_ids: [],
   visibility: 'department',
   owner_user_id: null,
   review_cycle_days: 180,
@@ -399,6 +430,7 @@ const uploadForm = reactive({
   title: '',
   doc_no: '',
   department_id: null,
+  department_ids: [],
   visibility: 'public',
   version_label: 'v1',
   effective_date: null,
@@ -421,7 +453,14 @@ const latestReport = computed(() => {
 const editDialog = ref(false)
 const savingEdit = ref(false)
 const editingDocument = ref(null)
-const editForm = reactive({ title: '', doc_no: '', department_id: null, visibility: 'public', review_due_date: null })
+const editForm = reactive({
+  title: '',
+  doc_no: '',
+  department_id: null,
+  department_ids: [],
+  visibility: 'public',
+  review_due_date: null
+})
 
 const versionDialog = ref(false)
 const versionUploading = ref(false)
@@ -447,15 +486,31 @@ function kbStatusType(value) {
 function onVisibilityChange(value) {
   if (value === 'public') {
     kbForm.department_id = null
+    kbForm.department_ids = []
+  } else if (value === 'departments') {
+    kbForm.department_id = null
+    if (!Array.isArray(kbForm.department_ids)) {
+      kbForm.department_ids = []
+    }
+  } else {
+    kbForm.department_ids = []
   }
 }
 
+function kbVisibilityLabel(value) {
+  return { public: '全校公开', department: '部门内部', departments: '指定部门' }[value] || value
+}
+
+function kbVisibilityType(value) {
+  return { public: 'success', department: 'warning', departments: 'primary' }[value] || 'info'
+}
+
 function visibilityLabel(value) {
-  return { public: '公开', department: '部门内部', admin_only: '仅管理员' }[value] || value
+  return { public: '公开', department: '部门内部', departments: '指定部门', admin_only: '仅管理员' }[value] || value
 }
 
 function visibilityType(value) {
-  return { public: 'success', department: 'warning', admin_only: 'danger' }[value] || 'info'
+  return { public: 'success', department: 'warning', departments: 'primary', admin_only: 'danger' }[value] || 'info'
 }
 
 function lifecycleLabel(value) {
@@ -510,6 +565,7 @@ function openKbDialog(kb = null) {
   kbForm.description = kb?.description || ''
   kbForm.status = kb?.status || 'published'
   kbForm.department_id = kb?.department_id || (isAdmin.value ? null : auth.user?.department_id || null)
+  kbForm.department_ids = Array.isArray(kb?.department_ids) ? [...kb.department_ids] : []
   kbForm.visibility = kb?.visibility || (isAdmin.value ? 'public' : 'department')
   kbForm.owner_user_id = kb?.owner_user_id || auth.user?.id || null
   kbForm.review_cycle_days = kb?.review_cycle_days || 180
@@ -522,13 +578,22 @@ async function saveKb() {
     ElMessage.warning('请输入知识库名称')
     return
   }
+  if (kbForm.visibility === 'departments' && (!kbForm.department_ids || kbForm.department_ids.length === 0)) {
+    ElMessage.warning('请至少选择一个可见部门')
+    return
+  }
+  const payload = {
+    ...kbForm,
+    department_id: kbForm.visibility === 'departments' ? null : kbForm.department_id,
+    department_ids: kbForm.visibility === 'departments' ? kbForm.department_ids : null
+  }
   savingKb.value = true
   try {
     if (editingKb.value) {
-      await updateKb(editingKb.value.id, { ...kbForm })
+      await updateKb(editingKb.value.id, payload)
       ElMessage.success('知识库已更新')
     } else {
-      const created = await createKb({ ...kbForm })
+      const created = await createKb(payload)
       activeKbId.value = created.id
       ElMessage.success('知识库已创建')
     }
@@ -554,13 +619,41 @@ async function removeKb(kb) {
   await loadBase()
 }
 
+function onUploadVisibilityChange(value) {
+  if (value === 'departments') {
+    uploadForm.department_id = null
+    if (!Array.isArray(uploadForm.department_ids)) {
+      uploadForm.department_ids = []
+    }
+  } else {
+    uploadForm.department_ids = []
+  }
+}
+
+function onEditVisibilityChange(value) {
+  if (value === 'departments') {
+    editForm.department_id = null
+    if (!Array.isArray(editForm.department_ids)) {
+      editForm.department_ids = []
+    }
+  } else {
+    editForm.department_ids = []
+  }
+}
+
 function openUploadDialog() {
   const kb = activeKb.value
+  const multiDepartment = kb?.visibility === 'departments'
   Object.assign(uploadForm, {
     title: '',
     doc_no: '',
     department_id: kb?.department_id || null,
-    visibility: kb?.visibility === 'public' ? 'public' : 'department',
+    department_ids: multiDepartment ? [...(kb?.department_ids || [])] : [],
+    visibility: multiDepartment
+      ? 'departments'
+      : kb?.visibility === 'public'
+        ? 'public'
+        : 'department',
     version_label: 'v1',
     effective_date: null,
     review_due_date: null
@@ -589,12 +682,22 @@ async function submitUpload() {
     ElMessage.warning('部门内部文档必须选择归属部门')
     return
   }
+  if (uploadForm.visibility === 'departments' && (!uploadForm.department_ids || uploadForm.department_ids.length === 0)) {
+    ElMessage.warning('请至少选择一个可见部门')
+    return
+  }
   uploading.value = true
   try {
     const form = new FormData()
     form.append('kb_id', activeKbId.value)
     form.append('file', uploadFileRaw.value)
     Object.entries(uploadForm).forEach(([key, value]) => {
+      if (Array.isArray(value)) {
+        if (value.length) {
+          form.append(key, value.join(','))
+        }
+        return
+      }
       if (value !== null && value !== undefined && value !== '') {
         form.append(key, value)
       }
@@ -708,6 +811,7 @@ function openEditDialog(row) {
     title: row.title,
     doc_no: row.doc_no || '',
     department_id: row.department_id || null,
+    department_ids: Array.isArray(row.department_ids) ? [...row.department_ids] : [],
     visibility: row.visibility,
     review_due_date: row.review_due_date || null
   })
@@ -719,9 +823,18 @@ async function saveEdit() {
     ElMessage.warning('请输入标题')
     return
   }
+  if (editForm.visibility === 'departments' && (!editForm.department_ids || editForm.department_ids.length === 0)) {
+    ElMessage.warning('请至少选择一个可见部门')
+    return
+  }
   savingEdit.value = true
   try {
-    await updateAdminDocument(editingDocument.value.id, { ...editForm })
+    const payload = {
+      ...editForm,
+      department_id: editForm.visibility === 'departments' ? null : editForm.department_id,
+      department_ids: editForm.visibility === 'departments' ? editForm.department_ids : null
+    }
+    await updateAdminDocument(editingDocument.value.id, payload)
     ElMessage.success('文档已更新，索引元数据已同步')
     editDialog.value = false
     await loadDocuments()
@@ -829,8 +942,34 @@ onActivated(loadBase)
 
 .kb-main {
   flex: 1;
+  min-width: 0;
   padding: 16px;
   overflow-y: auto;
+}
+
+.doc-title {
+  white-space: normal;
+  word-break: break-all;
+  line-height: 1.4;
+}
+
+.doc-meta {
+  margin-top: 2px;
+  color: #909399;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.doc-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.doc-actions .el-button + .el-button {
+  margin-left: 0;
 }
 
 .kb-name {
