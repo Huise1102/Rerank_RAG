@@ -22,23 +22,25 @@
           <el-button @click="searchRetrieval">查询</el-button>
           <el-button @click="loadRetrieval">刷新</el-button>
         </div>
-        <el-table :data="retrievalItems" size="small" border max-height="520">
-          <el-table-column prop="question" label="问题" show-overflow-tooltip />
-          <el-table-column prop="strategy_name" label="策略" width="110" />
-          <el-table-column prop="vector_hits" label="向量" width="70" />
-          <el-table-column prop="bm25_hits" label="关键词" width="80" />
-          <el-table-column prop="reranked_hits" label="精排" width="70" />
-          <el-table-column prop="duration_ms" label="耗时(毫秒)" width="100" />
-          <el-table-column label="时间" width="170">
-            <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
-          </el-table-column>
-        </el-table>
+        <div class="table-wrap">
+          <el-table :data="retrievalItems" size="small" border height="100%">
+            <el-table-column prop="question" label="问题" show-overflow-tooltip />
+            <el-table-column prop="strategy_name" label="策略" width="110" />
+            <el-table-column prop="vector_hits" label="向量" width="70" />
+            <el-table-column prop="bm25_hits" label="关键词" width="80" />
+            <el-table-column prop="reranked_hits" label="精排" width="70" />
+            <el-table-column prop="duration_ms" label="耗时(毫秒)" width="100" />
+            <el-table-column label="时间" width="170">
+              <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
+            </el-table-column>
+          </el-table>
+        </div>
         <el-pagination
           v-model:current-page="retrievalPage"
           :page-size="pageSize"
           :total="retrievalTotal"
           layout="total, prev, pager, next"
-          style="margin-top: 12px"
+          class="pager"
           @current-change="loadRetrieval"
         />
       </el-tab-pane>
@@ -55,23 +57,25 @@
           <el-button @click="searchAudit">查询</el-button>
           <el-button @click="loadAudit">刷新</el-button>
         </div>
-        <el-table :data="auditItems" size="small" border max-height="520">
-          <el-table-column prop="username" label="操作人" width="120" />
-          <el-table-column prop="action" label="动作" width="160" />
-          <el-table-column prop="target_type" label="对象类型" width="130" />
-          <el-table-column prop="target_id" label="对象 ID" width="90" />
-          <el-table-column prop="detail" label="说明" show-overflow-tooltip />
-          <el-table-column prop="ip" label="IP" width="130" />
-          <el-table-column label="时间" width="170">
-            <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
-          </el-table-column>
-        </el-table>
+        <div class="table-wrap">
+          <el-table :data="auditItems" size="small" border height="100%">
+            <el-table-column prop="username" label="操作人" width="120" />
+            <el-table-column prop="action" label="动作" width="160" />
+            <el-table-column prop="target_type" label="对象类型" width="130" />
+            <el-table-column prop="target_id" label="对象 ID" width="90" />
+            <el-table-column prop="detail" label="说明" show-overflow-tooltip />
+            <el-table-column prop="ip" label="IP" width="130" />
+            <el-table-column label="时间" width="170">
+              <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
+            </el-table-column>
+          </el-table>
+        </div>
         <el-pagination
           v-model:current-page="auditPage"
           :page-size="pageSize"
           :total="auditTotal"
           layout="total, prev, pager, next"
-          style="margin-top: 12px"
+          class="pager"
           @current-change="loadAudit"
         />
       </el-tab-pane>
@@ -95,25 +99,27 @@
           <el-button @click="searchSystem">查询</el-button>
           <el-button @click="loadSystem">刷新</el-button>
         </div>
-        <el-table :data="systemItems" size="small" border max-height="520">
-          <el-table-column label="时间" width="170">
-            <template #default="{ row }">{{ row.time }}</template>
-          </el-table-column>
-          <el-table-column label="级别" width="90">
-            <template #default="{ row }">
-              <el-tag size="small" :type="levelType(row.level)">{{ row.level }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="logger" label="模块" width="220" show-overflow-tooltip />
-          <el-table-column prop="request_id" label="请求 ID" width="130" show-overflow-tooltip />
-          <el-table-column prop="message" label="内容" show-overflow-tooltip />
-        </el-table>
+        <div class="table-wrap">
+          <el-table :data="systemItems" size="small" border height="100%">
+            <el-table-column label="时间" width="170">
+              <template #default="{ row }">{{ row.time }}</template>
+            </el-table-column>
+            <el-table-column label="级别" width="90">
+              <template #default="{ row }">
+                <el-tag size="small" :type="levelType(row.level)">{{ row.level }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="logger" label="模块" width="220" show-overflow-tooltip />
+            <el-table-column prop="request_id" label="请求 ID" width="130" show-overflow-tooltip />
+            <el-table-column prop="message" label="内容" show-overflow-tooltip />
+          </el-table>
+        </div>
         <el-pagination
           v-model:current-page="systemPage"
           :page-size="pageSize"
           :total="systemTotal"
           layout="total, prev, pager, next"
-          style="margin-top: 12px"
+          class="pager"
           @current-change="loadSystem"
         />
       </el-tab-pane>
@@ -272,11 +278,20 @@ onActivated(load)
 </script>
 
 <style scoped>
+.logs-page {
+  flex: 1;
+  min-height: 0;
+}
+
 .panel {
   background: #fff;
   border: 1px solid #ebeef5;
   border-radius: 10px;
   padding: 12px 16px 16px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .panel-head {
@@ -309,12 +324,38 @@ onActivated(load)
   color: #9ca3af;
 }
 
+.log-tabs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .log-tabs :deep(.el-tabs__header) {
   margin: 0 0 12px;
+  flex: none;
 }
 
 .log-tabs :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
   padding: 0;
+}
+
+.log-tabs :deep(.el-tab-pane) {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.table-wrap {
+  flex: 1;
+  min-height: 0;
+}
+
+.pager {
+  margin-top: 12px;
+  flex: none;
 }
 
 .clear-scopes {
