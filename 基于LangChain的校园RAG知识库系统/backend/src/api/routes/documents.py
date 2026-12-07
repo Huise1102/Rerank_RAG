@@ -151,6 +151,7 @@ async def create_document_route(
     title: str = Form(default=""),
     doc_no: str | None = Form(default=None),
     department_id: int | None = Form(default=None),
+    department_ids: str | None = Form(default=None),
     visibility: str = Form(default="department"),
     owner_user_id: int | None = Form(default=None),
     review_due_date: date | None = Form(default=None),
@@ -165,6 +166,9 @@ async def create_document_route(
     if user.role == "dept_admin" and kb.department_id != user.department_id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="无权限管理该知识库")
     file_path, filename, size, file_hash = await _save_upload(file, kb_id)
+    parsed_department_ids = [
+        int(item) for item in (department_ids or "").split(",") if item.strip().isdigit()
+    ]
     document = await create_document(
         db,
         user,
@@ -177,6 +181,7 @@ async def create_document_route(
         title=title or filename,
         doc_no=doc_no,
         department_id=department_id,
+        department_ids=parsed_department_ids,
         visibility=visibility,
         owner_user_id=owner_user_id,
         review_due_date=review_due_date,
@@ -235,6 +240,7 @@ async def update_document_route(
         title=payload.title,
         doc_no=payload.doc_no,
         department_id=payload.department_id,
+        department_ids=payload.department_ids,
         visibility=payload.visibility,
         owner_user_id=payload.owner_user_id,
         review_due_date=payload.review_due_date,
@@ -401,14 +407,15 @@ async def user_preview(
 ):
     document = await get_document(db, document_id, user)
     kb = await db.get(KnowledgeBase, document.kb_id)
-    department = await db.get(Department, kb.department_id) if kb and kb.department_id else None
+    user_department = await db.get(Department, user.department_id) if user.department_id else None
     if kb is None or not can_access_kb(
         user.role,
         user.department_id,
         kb.visibility,
         kb.department_id,
+        kb.department_ids,
         kb.status,
-        department.status if department else None,
+        user_department.status if user_department else None,
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="文档不存在")
     path = await preview_path(db, user, document, None, client_ip(request))
