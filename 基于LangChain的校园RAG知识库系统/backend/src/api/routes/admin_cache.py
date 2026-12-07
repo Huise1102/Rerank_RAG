@@ -116,11 +116,13 @@ async def clear_cache_entries(
 
 @router.get("/samples")
 async def list_cache_samples(
-    limit: int = Query(default=20, ge=1, le=50),
+    limit: int = Query(default=3, ge=1, le=100),
     admin: User = Depends(require_admin),
 ):
+    rows = await cache.list_samples(100)
     return {
-        "samples": await cache.list_samples(limit),
+        "samples": rows[:limit],
+        "total": len(rows),
         "redis_available": await cache.ping(),
     }
 
