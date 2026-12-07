@@ -105,17 +105,35 @@ def preload_models() -> None:
 
 
 def build_retriever(
-    kb_id: int, preset: StrategyPreset | None, scope: RetrievalScope | None = None
+    kb_id: int,
+    preset: StrategyPreset | None,
+    scope: RetrievalScope | None = None,
+    *,
+    rerank_override: bool | None = None,
+    vector_top_k_override: int | None = None,
+    bm25_top_k_override: int | None = None,
 ) -> RetrievalBundle:
     scope = scope or public_scope()
     use_vector = preset.use_vector if preset else True
     use_bm25 = preset.use_bm25 if preset else True
-    vector_top_k = preset.vector_top_k if preset else settings.vector_top_k
-    bm25_top_k = preset.bm25_top_k if preset else settings.bm25_top_k
+    vector_top_k = (
+        vector_top_k_override
+        if vector_top_k_override is not None
+        else (preset.vector_top_k if preset else settings.vector_top_k)
+    )
+    bm25_top_k = (
+        bm25_top_k_override
+        if bm25_top_k_override is not None
+        else (preset.bm25_top_k if preset else settings.bm25_top_k)
+    )
     vector_weight = preset.vector_weight if preset else 0.5
     bm25_weight = preset.bm25_weight if preset else 0.5
     rrf_k = preset.rrf_k if preset else settings.rrf_k
-    rerank = preset.rerank if preset else settings.rerank_enabled
+    rerank = (
+        rerank_override
+        if rerank_override is not None
+        else (preset.rerank if preset else settings.rerank_enabled)
+    )
     rerank_top_n = preset.rerank_top_n if preset else settings.rerank_top_n
 
     if not use_vector and not use_bm25:
