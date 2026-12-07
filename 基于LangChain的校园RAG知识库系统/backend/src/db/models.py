@@ -100,6 +100,7 @@ class KnowledgeBase(Base):
         BigInteger, ForeignKey("departments.id"), nullable=True
     )
     visibility: Mapped[str] = mapped_column(String(20), nullable=False, default="department")
+    department_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
     owner_user_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("users.id"), nullable=True
     )
@@ -124,6 +125,8 @@ class Document(Base):
         BigInteger, ForeignKey("departments.id"), nullable=True
     )
     visibility: Mapped[str] = mapped_column(String(20), nullable=False, default="department")
+    department_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    department_scope: Mapped[str | None] = mapped_column(String(255), nullable=True)
     owner_user_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("users.id"), nullable=True
     )
