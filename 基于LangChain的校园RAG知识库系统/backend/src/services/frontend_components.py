@@ -94,13 +94,13 @@ COMPONENT_REGISTRY: list[dict[str, Any]] = [
         "default": {"admin": True, "user": True, "mobile": True},
     },
     {
-        "key": "strategy_selector",
-        "name": "问答策略选择",
+        "key": "qa_settings",
+        "name": "问答设置",
         "category": "问答设置",
         "clients": ["admin", "user", "mobile"],
-        "location": "问答设置面板 / 顶部工具栏",
-        "description": "让用户选择精准检索、混合检索等问答策略。",
-        "off_behavior": "隐藏策略选择器和当前策略说明，使用系统默认策略。",
+        "location": "顶部工具栏 / 问答设置面板",
+        "description": "统一控制知识库选择和问答策略两个设置项。",
+        "off_behavior": "隐藏知识库选择和问答策略；问答自动检索全部可见知识库，并使用系统默认策略。",
         "policy": "normal",
         "default": {"admin": True, "user": True, "mobile": True},
     },
@@ -112,17 +112,6 @@ COMPONENT_REGISTRY: list[dict[str, Any]] = [
         "location": "问答设置面板 / 顶部工具栏",
         "description": "让用户切换智能问答模式；是否可用仍受管理员白名单控制。",
         "off_behavior": "隐藏智能问答开关，用户无法主动切换；是否开放仍由智能问答设置决定。",
-        "policy": "normal",
-        "default": {"admin": True, "user": True, "mobile": True},
-    },
-    {
-        "key": "kb_selector",
-        "name": "知识库选择",
-        "category": "问答设置",
-        "clients": ["admin", "user", "mobile"],
-        "location": "问答设置面板 / 顶部工具栏",
-        "description": "让用户只检索某个知识库；不选择时默认检索全部可见知识库。",
-        "off_behavior": "隐藏知识库选择器，问答自动检索全部可见知识库。",
         "policy": "normal",
         "default": {"admin": True, "user": True, "mobile": True},
     },
@@ -167,6 +156,19 @@ def merge_settings(stored: Any) -> dict[str, Any]:
                 value = raw.get(client)
                 if isinstance(value, bool):
                     settings["items"][key][client] = value
+
+        # 兼容旧配置：原来分开的“问答策略”和“知识库选择”合并为“问答设置”。
+        qa_raw = raw_items.get("qa_settings")
+        for client in ("admin", "user", "mobile"):
+            if isinstance(qa_raw, dict) and isinstance(qa_raw.get(client), bool):
+                continue
+            legacy_values = []
+            for legacy_key in ("strategy_selector", "kb_selector"):
+                legacy = raw_items.get(legacy_key)
+                if isinstance(legacy, dict) and isinstance(legacy.get(client), bool):
+                    legacy_values.append(legacy[client])
+            if legacy_values:
+                settings["items"]["qa_settings"][client] = all(legacy_values)
 
     updated_at = stored.get("updated_at")
     if isinstance(updated_at, str):
