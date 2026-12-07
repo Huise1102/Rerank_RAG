@@ -107,10 +107,10 @@ COMPONENT_REGISTRY: list[dict[str, Any]] = [
     {
         "key": "agent_switch",
         "name": "智能问答开关",
-        "category": "问答设置",
+        "category": "智能问答",
         "clients": ["admin", "user", "mobile"],
-        "location": "问答设置面板 / 顶部工具栏",
-        "description": "让用户切换智能问答模式；是否可用仍受管理员白名单控制。",
+        "location": "输入框上方 / 疑难反馈左侧",
+        "description": "在输入框上方显示智能问答按钮，位于疑难反馈左侧；是否可用仍受管理员白名单控制。",
         "off_behavior": "隐藏智能问答开关，用户无法主动切换；是否开放仍由智能问答设置决定。",
         "policy": "normal",
         "default": {"admin": True, "user": True, "mobile": True},
