@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-VISIBILITY_PATTERN = "^(public|department|admin_only)$"
+VISIBILITY_PATTERN = "^(public|department|departments|admin_only)$"
 
 
 class DocumentVersionOut(BaseModel):
@@ -35,6 +35,7 @@ class DocumentOut(BaseModel):
     title: str
     doc_no: str | None = None
     department_id: int | None = None
+    department_ids: list[int] | None = None
     department_name: str | None = None
     visibility: str
     owner_user_id: int | None = None
@@ -61,6 +62,7 @@ class DocumentUpdateRequest(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     doc_no: str | None = Field(default=None, max_length=100)
     department_id: int | None = None
+    department_ids: list[int] | None = None
     visibility: str | None = Field(default=None, pattern=VISIBILITY_PATTERN)
     owner_user_id: int | None = None
     review_due_date: date | None = None
