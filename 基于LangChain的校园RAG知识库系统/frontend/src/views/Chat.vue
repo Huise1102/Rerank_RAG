@@ -30,7 +30,13 @@
           <button class="chat-icon-btn" type="button" aria-label="历史会话" @click="mobilePanelOpen = true">
             <el-icon :size="19"><Clock /></el-icon>
           </button>
-          <button class="chat-icon-btn" type="button" aria-label="问答设置" @click="filterDrawer = true">
+          <button
+            v-if="componentSettings.isVisible('qa_settings')"
+            class="chat-icon-btn"
+            type="button"
+            aria-label="问答设置"
+            @click="filterDrawer = true"
+          >
             <el-icon :size="19"><Filter /></el-icon>
           </button>
           <button class="chat-icon-btn" type="button" aria-label="新对话" @click="newConversation">
@@ -42,7 +48,7 @@
         <el-button class="mobile-only" link @click="mobilePanelOpen = true">会话</el-button>
         <div class="toolbar-filters">
           <el-select
-            v-if="componentSettings.isVisible('kb_selector')"
+            v-if="componentSettings.isVisible('qa_settings')"
             v-model="kbId"
             placeholder="全部知识库（自动）"
             clearable
@@ -53,7 +59,7 @@
             <el-option v-for="kb in kbList" :key="kb.id" :label="kb.name" :value="kb.id" />
           </el-select>
           <el-select
-            v-if="componentSettings.isVisible('strategy_selector')"
+            v-if="componentSettings.isVisible('qa_settings')"
             v-model="strategyId"
             placeholder="问答策略"
             style="width: 180px"
@@ -68,7 +74,7 @@
             :disabled="sending"
           />
           <el-tag
-            v-if="componentSettings.isVisible('strategy_selector') && currentStrategy"
+            v-if="componentSettings.isVisible('qa_settings') && currentStrategy"
             type="info"
           >
             {{ currentStrategy.description }}
@@ -342,7 +348,7 @@
 
     <el-drawer v-model="filterDrawer" title="问答设置" direction="btt" size="50%">
       <div class="filter-panel">
-        <div v-if="componentSettings.isVisible('kb_selector')" class="filter-field">
+        <div v-if="componentSettings.isVisible('qa_settings')" class="filter-field">
           <div class="filter-label">知识库</div>
           <el-select
             v-model="kbId"
@@ -355,7 +361,7 @@
             <el-option v-for="kb in kbList" :key="kb.id" :label="kb.name" :value="kb.id" />
           </el-select>
         </div>
-        <div v-if="componentSettings.isVisible('strategy_selector')" class="filter-field">
+        <div v-if="componentSettings.isVisible('qa_settings')" class="filter-field">
           <div class="filter-label">问答策略</div>
           <el-select v-model="strategyId" placeholder="问答策略" style="width: 100%" :disabled="sending">
             <el-option v-for="item in strategies" :key="item.id" :label="item.name" :value="item.id" />
@@ -422,6 +428,17 @@ import { useFrontendComponentsStore } from '../stores/frontendComponents'
 const adminMode = import.meta.env.VITE_APP_MODE === 'admin'
 const appKey = adminMode ? 'admin' : 'user'
 const componentSettings = useFrontendComponentsStore()
+let componentRefreshTimer = null
+
+function refreshComponentSettings() {
+  componentSettings.ensureLoaded(true)
+}
+
+function handleVisibilityChange() {
+  if (!document.hidden) {
+    refreshComponentSettings()
+  }
+}
 const route = useRoute()
 const router = useRouter()
 const disclaimerText = '本回答由系统根据知识库自动生成，仅供参考，具体以正式文件为准。'
@@ -560,10 +577,12 @@ watch(kbId, () => {
 })
 
 watch(
-  () => componentSettings.items.kb_selector,
+  () => componentSettings.items.qa_settings,
   (visible) => {
     if (!visible) {
       kbId.value = null
+      const preferred = strategies.value.find((item) => item.is_default) || strategies.value[0]
+      strategyId.value = preferred ? preferred.id : null
     }
   }
 )
@@ -654,7 +673,7 @@ async function openConversation(id) {
     showCitations: false,
     strategy: item.role === 'assistant' ? strategies.value.find((preset) => preset.id === item.strategy_id)?.name : ''
   }))
-  if (componentSettings.isVisible('kb_selector')) {
+  if (componentSettings.isVisible('qa_settings')) {
     kbId.value = data.conversation.kb_id || null
   } else {
     kbId.value = null
@@ -1027,7 +1046,9 @@ async function consumePendingQuestion() {
 onMounted(async () => {
   updateViewport()
   window.addEventListener('resize', updateViewport)
-  await componentSettings.ensureLoaded()
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  componentRefreshTimer = setInterval(refreshComponentSettings, 60000)
+  await componentSettings.ensureLoaded(true)
   try {
     await ensureReady()
     await consumePendingQuestion()
@@ -1036,12 +1057,18 @@ onMounted(async () => {
   }
 })
 
-onActivated(() => {
+onActivated(async () => {
+  await componentSettings.ensureLoaded(true)
   consumePendingQuestion().catch(() => ElMessage.error('加载基础数据失败'))
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', updateViewport)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  if (componentRefreshTimer) {
+    clearInterval(componentRefreshTimer)
+    componentRefreshTimer = null
+  }
   if (abortController.value) {
     abortController.value.abort()
   }
