@@ -41,23 +41,47 @@
       <div class="chat-toolbar">
         <el-button class="mobile-only" link @click="mobilePanelOpen = true">会话</el-button>
         <div class="toolbar-filters">
-          <el-select v-model="kbId" placeholder="选择知识库" style="width: 220px" :disabled="sending" @change="onKbChange">
+          <el-select
+            v-if="componentSettings.isVisible('kb_selector')"
+            v-model="kbId"
+            placeholder="全部知识库（自动）"
+            clearable
+            style="width: 220px"
+            :disabled="sending"
+            @change="onKbChange"
+          >
             <el-option v-for="kb in kbList" :key="kb.id" :label="kb.name" :value="kb.id" />
           </el-select>
-          <el-select v-model="strategyId" placeholder="问答策略" style="width: 180px" :disabled="sending">
+          <el-select
+            v-if="componentSettings.isVisible('strategy_selector')"
+            v-model="strategyId"
+            placeholder="问答策略"
+            style="width: 180px"
+            :disabled="sending"
+          >
             <el-option v-for="item in strategies" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
           <el-switch
-            v-if="deepAvailable"
+            v-if="deepAvailable && componentSettings.isVisible('agent_switch')"
             v-model="deepMode"
             active-text="智能问答"
             :disabled="sending"
           />
-          <el-tag v-if="currentStrategy" type="info">{{ currentStrategy.description }}</el-tag>
+          <el-tag
+            v-if="componentSettings.isVisible('strategy_selector') && currentStrategy"
+            type="info"
+          >
+            {{ currentStrategy.description }}
+          </el-tag>
           <span v-if="kbList.length === 0" class="muted">暂无可用的已发布知识库，请联系管理员</span>
         </div>
 
-        <el-button link style="margin-left: auto" @click="toggleDetail">
+        <el-button
+          v-if="componentSettings.isVisible('retrieval_detail')"
+          link
+          style="margin-left: auto"
+          @click="toggleDetail"
+        >
           {{ detailVisible ? '收起检索详情' : '检索详情' }}
         </el-button>
       </div>
@@ -72,8 +96,8 @@
           <div v-if="message.role === 'assistant'" class="message-role">
             <span>回答</span>
             <el-tag v-if="message.mode === 'deep'" size="small" type="warning">智能问答</el-tag>
-            <el-tag v-if="message.cached" size="small" type="success">热点缓存</el-tag>
-            <span v-if="message.agentStatus" class="muted agent-status">{{ message.agentStatus }}</span>
+            <el-tag v-if="componentSettings.isVisible('cache_badge') && message.cached" size="small" type="success">热点缓存</el-tag>
+            <span v-if="componentSettings.isVisible('agent_status') && message.agentStatus" class="muted agent-status">{{ message.agentStatus }}</span>
           </div>
           <div class="bubble" :class="message.role === 'assistant' ? 'bubble-assistant' : 'bubble-user'">
             <template v-if="message.role === 'assistant'">
@@ -85,7 +109,15 @@
               <span v-if="message.streaming" class="streaming-cursor">▋</span>
             </template>
             <div v-else class="user-text">{{ message.content }}</div>
-            <div v-if="message.showCitations && message.citations && message.citations.length" class="citation-list">
+            <div
+              v-if="
+                componentSettings.isVisible('citation_trace') &&
+                message.showCitations &&
+                message.citations &&
+                message.citations.length
+              "
+              class="citation-list"
+            >
               <div
                 v-for="cite in message.citations"
                 :id="`cite-${index}-${cite.index}`"
@@ -107,15 +139,34 @@
                 <div class="citation-text">{{ cite.text || cite.snippet }}</div>
               </div>
             </div>
-            <div v-if="message.role === 'assistant' && !message.streaming" class="answer-disclaimer">
+            <div
+              v-if="
+                componentSettings.isVisible('answer_disclaimer') &&
+                message.role === 'assistant' &&
+                !message.streaming
+              "
+              class="answer-disclaimer"
+            >
               {{ message.disclaimer || disclaimerText }}
             </div>
-            <div v-if="message.role === 'assistant' && message.strategy && message.mode !== 'deep'" class="message-strategy">
+            <div
+              v-if="
+                componentSettings.isVisible('message_strategy') &&
+                message.role === 'assistant' &&
+                message.strategy &&
+                message.mode !== 'deep'
+              "
+              class="message-strategy"
+            >
               策略：{{ message.strategy }}
             </div>
             <div v-if="message.role === 'assistant' && !message.streaming" class="message-actions">
               <el-button
-                v-if="message.citations && message.citations.length"
+                v-if="
+                  componentSettings.isVisible('citation_trace') &&
+                  message.citations &&
+                  message.citations.length
+                "
                 link
                 size="small"
                 @click="toggleCitations(message)"
@@ -132,9 +183,20 @@
               >
                 转人工
               </el-button>
-              <el-button v-if="message.id" link size="small" @click="showRetrieval(message)">检索详情</el-button>
               <el-button
-                v-if="message.trace && message.trace.length"
+                v-if="componentSettings.isVisible('retrieval_detail') && message.id"
+                link
+                size="small"
+                @click="showRetrieval(message)"
+              >
+                检索详情
+              </el-button>
+              <el-button
+                v-if="
+                  componentSettings.isVisible('decision_trace') &&
+                  message.trace &&
+                  message.trace.length
+                "
                 link
                 size="small"
                 @click="openTrace(message)"
@@ -215,7 +277,7 @@
       </div>
     </section>
 
-    <aside v-if="detailVisible" class="detail-panel">
+    <aside v-if="componentSettings.isVisible('retrieval_detail') && detailVisible" class="detail-panel">
       <div class="detail-head">
         <span>检索详情</span>
         <el-button link @click="detailVisible = false">关闭</el-button>
@@ -268,25 +330,41 @@
       :mobile="isMobile"
     />
 
-    <el-drawer v-model="traceDrawer" title="决策轨迹" direction="rtl" size="420px">
+    <el-drawer
+      v-if="componentSettings.isVisible('decision_trace')"
+      v-model="traceDrawer"
+      title="决策轨迹"
+      direction="rtl"
+      size="420px"
+    >
       <DecisionTrace v-if="traceMessage" :trace="traceMessage.trace" :rounds="traceMessage.rounds" />
     </el-drawer>
 
     <el-drawer v-model="filterDrawer" title="问答设置" direction="btt" size="50%">
       <div class="filter-panel">
-        <div class="filter-field">
+        <div v-if="componentSettings.isVisible('kb_selector')" class="filter-field">
           <div class="filter-label">知识库</div>
-          <el-select v-model="kbId" placeholder="选择知识库" style="width: 100%" :disabled="sending" @change="onKbChange">
+          <el-select
+            v-model="kbId"
+            placeholder="全部知识库（自动）"
+            clearable
+            style="width: 100%"
+            :disabled="sending"
+            @change="onKbChange"
+          >
             <el-option v-for="kb in kbList" :key="kb.id" :label="kb.name" :value="kb.id" />
           </el-select>
         </div>
-        <div class="filter-field">
+        <div v-if="componentSettings.isVisible('strategy_selector')" class="filter-field">
           <div class="filter-label">问答策略</div>
           <el-select v-model="strategyId" placeholder="问答策略" style="width: 100%" :disabled="sending">
             <el-option v-for="item in strategies" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </div>
-        <div v-if="deepAvailable" class="filter-switch">
+        <div
+          v-if="deepAvailable && componentSettings.isVisible('agent_switch')"
+          class="filter-switch"
+        >
           <span>智能问答</span>
           <el-switch v-model="deepMode" :disabled="sending" />
         </div>
@@ -339,9 +417,11 @@ import FeedbackDialog from '../components/FeedbackDialog.vue'
 import { submitTransfer } from '../api/feedback'
 import { resolveApiBase, resetApiBase } from '../utils/server'
 import { loadToken } from '../utils/authStorage'
+import { useFrontendComponentsStore } from '../stores/frontendComponents'
 
 const adminMode = import.meta.env.VITE_APP_MODE === 'admin'
 const appKey = adminMode ? 'admin' : 'user'
+const componentSettings = useFrontendComponentsStore()
 const route = useRoute()
 const router = useRouter()
 const disclaimerText = '本回答由系统根据知识库自动生成，仅供参考，具体以正式文件为准。'
@@ -387,14 +467,25 @@ const activeTitle = computed(
 )
 
 function toggleCitations(message) {
+  if (!componentSettings.isVisible('citation_trace')) {
+    return
+  }
   message.showCitations = !message.showCitations
 }
 
 function focusCitation(messageIndex, indices) {
   const message = messages.value[messageIndex]
-  if (message) {
-    message.showCitations = true
+  if (!message) {
+    return
   }
+  if (!componentSettings.isVisible('citation_trace')) {
+    const cite = (message.citations || []).find((item) => item.index === indices[0])
+    if (cite) {
+      handleCitationClick(cite)
+    }
+    return
+  }
+  message.showCitations = true
   nextTick(() => {
     const target = document.getElementById(`cite-${messageIndex}-${indices[0]}`)
     if (!target) {
@@ -468,7 +559,48 @@ watch(kbId, () => {
   refreshCapabilities()
 })
 
+watch(
+  () => componentSettings.items.kb_selector,
+  (visible) => {
+    if (!visible) {
+      kbId.value = null
+    }
+  }
+)
+
+watch(
+  () => componentSettings.items.retrieval_detail,
+  (visible) => {
+    if (!visible) {
+      detailVisible.value = false
+      detail.value = null
+    }
+  }
+)
+
+watch(
+  () => componentSettings.items.decision_trace,
+  (visible) => {
+    if (!visible) {
+      traceDrawer.value = false
+      traceMessage.value = null
+    }
+  }
+)
+
+watch(
+  () => componentSettings.items.citation_trace,
+  (visible) => {
+    if (!visible) {
+      citationSourceVisible.value = false
+    }
+  }
+)
+
 function openTrace(message) {
+  if (!componentSettings.isVisible('decision_trace')) {
+    return
+  }
   traceMessage.value = message
   traceDrawer.value = true
 }
@@ -496,9 +628,6 @@ async function loadBaseData() {
   ])
   kbList.value = kbs
   strategies.value = strategyList
-  if (kbs.length > 0 && !kbId.value) {
-    kbId.value = kbs[0].id
-  }
   const preferred = strategyList.find((item) => item.is_default) || strategyList[0]
   if (preferred && !strategyId.value) {
     strategyId.value = preferred.id
@@ -525,8 +654,10 @@ async function openConversation(id) {
     showCitations: false,
     strategy: item.role === 'assistant' ? strategies.value.find((preset) => preset.id === item.strategy_id)?.name : ''
   }))
-  if (data.conversation.kb_id) {
-    kbId.value = data.conversation.kb_id
+  if (componentSettings.isVisible('kb_selector')) {
+    kbId.value = data.conversation.kb_id || null
+  } else {
+    kbId.value = null
   }
   await refreshCapabilities()
   stickToBottom.value = true
@@ -644,10 +775,6 @@ async function send() {
   const question = input.value.trim()
   if (!question) {
     ElMessage.warning('请输入问题')
-    return
-  }
-  if (!kbId.value) {
-    ElMessage.warning('请选择知识库')
     return
   }
   if (sending.value) {
@@ -837,6 +964,9 @@ async function transferToHuman(message) {
 }
 
 async function showRetrieval(message) {
+  if (!componentSettings.isVisible('retrieval_detail')) {
+    return
+  }
   detail.value = null
   detailVisible.value = true
   const data = await getRetrievalDetail(message.id)
@@ -844,6 +974,9 @@ async function showRetrieval(message) {
 }
 
 async function toggleDetail() {
+  if (!componentSettings.isVisible('retrieval_detail')) {
+    return
+  }
   if (detailVisible.value) {
     detailVisible.value = false
     return
@@ -894,6 +1027,7 @@ async function consumePendingQuestion() {
 onMounted(async () => {
   updateViewport()
   window.addEventListener('resize', updateViewport)
+  await componentSettings.ensureLoaded()
   try {
     await ensureReady()
     await consumePendingQuestion()
