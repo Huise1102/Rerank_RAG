@@ -3,9 +3,9 @@ from datetime import datetime, timezone
 
 from src.db.models import User
 
-DEPARTMENT_ROLES = {"staff", "dept_admin", "admin"}
-ALLOWED_VISIBILITIES = {"public", "department"}
-ADMIN_VISIBILITIES = {"public", "department", "admin_only"}
+DEPARTMENT_ROLES = {"staff", "dept_admin", "admin", "cadre"}
+ALLOWED_VISIBILITIES = {"public", "department", "departments"}
+ADMIN_VISIBILITIES = {"public", "department", "departments", "admin_only"}
 
 
 def _utcnow() -> datetime:
@@ -80,6 +80,7 @@ def build_chroma_filter(scope: RetrievalScope, kb_id: int) -> dict:
                 "$or": [
                     {"visibility": {"$eq": "public"}},
                     {"visibility": {"$eq": "department"}},
+                    {"visibility": {"$eq": "departments"}},
                     {"visibility": {"$eq": "admin_only"}},
                 ]
             }
@@ -95,6 +96,7 @@ def build_chroma_filter(scope: RetrievalScope, kb_id: int) -> dict:
                             {"department_id": {"$eq": scope.department_id}},
                         ]
                     },
+                    {"visibility": {"$eq": "departments"}},
                 ]
             }
         )
@@ -134,6 +136,9 @@ def metadata_allowed(metadata: dict, scope: RetrievalScope) -> bool:
         return False
     if scope.role == "admin":
         return True
+    if visibility == "departments":
+        scope_value = str(metadata.get("department_scope", "") or "")
+        return scope.department_id is not None and f",{scope.department_id}," in scope_value
     try:
         department_id = int(metadata.get("department_id"))
     except (TypeError, ValueError):
