@@ -21,7 +21,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--strategy-id", type=int, default=None, help="检索策略 ID")
     parser.add_argument("--limit", type=int, default=None, help="限制评估样本数")
     parser.add_argument("--top-k", type=int, default=10, help="检索评估截断位置")
-    parser.add_argument("--role", default="admin", choices=["admin", "dept_admin", "staff", "student"])
+    parser.add_argument("--role", default="admin", choices=["admin", "dept_admin", "staff", "student", "cadre"])
     parser.add_argument("--department-id", type=int, default=None)
     parser.add_argument("--output", default=None, help="报告输出路径，支持 .md 或 .json")
     return parser
