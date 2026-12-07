@@ -2,7 +2,7 @@ import secrets
 import string
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import client_ip, require_admin
@@ -52,7 +52,7 @@ async def list_users(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     keyword: str | None = None,
-    role: str | None = Query(default=None, pattern="^(admin|dept_admin|staff|student)$"),
+    role: str | None = Query(default=None, pattern="^(admin|dept_admin|staff|student|cadre)$"),
     department_id: int | None = None,
     status_value: str | None = Query(default=None, alias="status", pattern="^(active|disabled)$"),
     admin: User = Depends(require_admin),
@@ -241,10 +241,8 @@ async def close_user(
         ).scalar_one()
     )
     if feedback_total:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            detail=f"该用户有 {feedback_total} 条反馈工单，只能禁用，不能注销",
-        )
+        # 注销时一并删除该用户的反馈工单，避免反馈外键阻止账号删除
+        await db.execute(delete(Feedback).where(Feedback.user_id == target.id))
 
     await db.execute(
         update(KnowledgeBase).where(KnowledgeBase.owner_user_id == target.id).values(owner_user_id=None)
@@ -258,7 +256,10 @@ async def close_user(
     await db.execute(
         update(Document).where(Document.uploaded_by == target.id).values(uploaded_by=None)
     )
-    _audit(db, admin, "close_user", target.id, f"注销账号 {target.username}", client_ip(request))
+    detail = f"注销账号 {target.username}"
+    if feedback_total:
+        detail += f"，同时删除 {feedback_total} 条反馈工单"
+    _audit(db, admin, "close_user", target.id, detail, client_ip(request))
     await db.delete(target)
     await db.commit()
     return {"ok": True}
