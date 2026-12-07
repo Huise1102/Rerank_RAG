@@ -12,6 +12,12 @@ from src.retrieval.vector_store import collection_name
 router = APIRouter(tags=["健康检查"])
 
 
+@router.get("/health/live")
+async def health_live():
+    """轻量存活检查，不查询数据库和索引，供前端维护提示轮询使用。"""
+    return {"status": "ok", "service": "campus-rag-backend"}
+
+
 async def _index_health(db: AsyncSession) -> dict:
     kb_rows = (
         await db.execute(select(Document.kb_id, func.count(Document.id)).group_by(Document.kb_id))
