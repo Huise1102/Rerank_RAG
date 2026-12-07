@@ -37,7 +37,7 @@
           </div>
           <div class="kb-intro-point">
             <strong>按身份控制范围</strong>
-            <span>全校公开知识库对所有账号可见，部门内部知识库仅本部门成员可见。</span>
+            <span>全校公开知识库对所有账号可见，部门内部知识库仅本部门教职工与干部可见，指定部门知识库仅所选部门的教职工与干部可见。</span>
           </div>
           <div class="kb-intro-point">
             <strong>原文随时核对</strong>
@@ -77,7 +77,7 @@
             <span class="kb-entry-name">{{ kb.name }}</span>
             <el-tag
               size="small"
-              :type="kb.visibility === 'public' ? 'success' : 'warning'"
+              :type="kb.visibility === 'public' ? 'success' : kb.visibility === 'departments' ? 'primary' : 'warning'"
               effect="plain"
             >
               {{ visibilityLabel(kb.visibility) }}
@@ -97,7 +97,7 @@
             <div class="kb-detail-title">
               <h2>{{ detail.name }}</h2>
               <el-tag
-                :type="detail.visibility === 'public' ? 'success' : 'warning'"
+                :type="detail.visibility === 'public' ? 'success' : detail.visibility === 'departments' ? 'primary' : 'warning'"
                 effect="light"
               >
                 {{ visibilityLabel(detail.visibility) }}
