@@ -25,6 +25,7 @@
             <el-checkbox value="dept_admin">部门管理员</el-checkbox>
             <el-checkbox value="staff">教职工</el-checkbox>
             <el-checkbox value="student">学生</el-checkbox>
+            <el-checkbox value="cadre">干部</el-checkbox>
           </el-checkbox-group>
         </el-form-item>
         <el-form-item label="开放知识库">
