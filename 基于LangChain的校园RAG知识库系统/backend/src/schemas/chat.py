@@ -15,7 +15,7 @@ class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1, max_length=2000)
-    kb_id: int
+    kb_id: int | None = None
     conversation_id: int | None = None
     strategy_id: int | None = None
     mode: str = Field(default="fast", pattern="^(fast|deep)$")
