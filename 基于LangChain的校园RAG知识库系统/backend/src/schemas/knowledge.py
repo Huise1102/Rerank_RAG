@@ -9,7 +9,8 @@ class KbCreateRequest(BaseModel):
     description: str = Field(default="", max_length=500)
     status: str = Field(default="published", pattern="^(published|unpublished|disabled)$")
     department_id: int | None = None
-    visibility: str = Field(default="department", pattern="^(public|department)$")
+    department_ids: list[int] | None = None
+    visibility: str = Field(default="department", pattern="^(public|department|departments)$")
     owner_user_id: int | None = None
     review_cycle_days: int = Field(default=180, ge=1, le=3650)
     chunk_strategy: str = Field(default="clause", pattern="^(clause|recursive|fixed)$")
@@ -20,7 +21,8 @@ class KbUpdateRequest(BaseModel):
     description: str | None = Field(default=None, max_length=500)
     status: str | None = Field(default=None, pattern="^(published|unpublished|disabled)$")
     department_id: int | None = None
-    visibility: str | None = Field(default=None, pattern="^(public|department)$")
+    department_ids: list[int] | None = None
+    visibility: str | None = Field(default=None, pattern="^(public|department|departments)$")
     owner_user_id: int | None = None
     review_cycle_days: int | None = Field(default=None, ge=1, le=3650)
     chunk_strategy: str | None = Field(default=None, pattern="^(clause|recursive|fixed)$")
@@ -34,6 +36,7 @@ class KbOut(BaseModel):
     description: str
     status: str
     department_id: int | None = None
+    department_ids: list[int] | None = None
     visibility: str = "department"
     owner_user_id: int | None = None
     review_cycle_days: int = 180
