@@ -73,6 +73,7 @@ def _metadata_arrays(documents: list[Document]) -> dict[str, np.ndarray]:
             dtype=np.int64,
         ),
         "visibility": column("visibility"),
+        "department_scope": column("department_scope"),
         "department_id": np.array(
             [
                 int(item.metadata.get("department_id"))
@@ -115,11 +116,21 @@ def metadata_mask(arrays: dict[str, np.ndarray], scope: RetrievalScope) -> np.nd
     public_mask = visibility == "public"
     if scope.allow_department:
         if scope.role == "admin":
-            department_mask = (visibility == "department") | (visibility == "admin_only")
-        else:
-            department_mask = (visibility == "department") & (
-                arrays["department_id"] == int(scope.department_id or -1)
+            department_mask = (
+                (visibility == "department")
+                | (visibility == "departments")
+                | (visibility == "admin_only")
             )
+        else:
+            needle = f",{int(scope.department_id or -1)},"
+            department_scope = arrays["department_scope"]
+            multi_department = np.array(
+                [needle in str(value or "") for value in department_scope], dtype=bool
+            )
+            department_mask = (
+                (visibility == "department")
+                & (arrays["department_id"] == int(scope.department_id or -1))
+            ) | ((visibility == "departments") & multi_department)
         visibility_mask = department_mask if not scope.allow_public else (public_mask | department_mask)
     else:
         visibility_mask = public_mask if scope.allow_public else np.zeros(len(mask), dtype=bool)
