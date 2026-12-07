@@ -10,7 +10,7 @@ class EvaluationRunRequest(BaseModel):
     strategy_id: int | None = None
     limit: int | None = Field(default=20, ge=1, le=400)
     top_k: int = Field(default=10, ge=1, le=50)
-    role: str = Field(default="admin", pattern="^(admin|dept_admin|staff|student)$")
+    role: str = Field(default="admin", pattern="^(admin|dept_admin|staff|student|cadre)$")
     department_id: int | None = None
 
 
