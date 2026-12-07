@@ -17,13 +17,15 @@ import { getStoredApiBase, resolveApiBase, toOrigin } from '../utils/server'
 
 const POLL_INTERVAL = 10000
 const RETRY_INTERVAL = 5000
-const HEALTH_TIMEOUT = 5000
+const HEALTH_TIMEOUT = 8000
+const HEALTH_PATH = '/health/live'
 const ENV_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim()
 
 const visible = ref(false)
 const checking = ref(false)
 let timer = null
 let disposed = false
+let failures = 0
 
 async function currentOrigin() {
   const stored = getStoredApiBase()
@@ -36,12 +38,21 @@ async function checkHealth() {
   checking.value = true
   try {
     const origin = await currentOrigin()
-    await axios.get(`${origin}/health`, { timeout: HEALTH_TIMEOUT })
+    // 使用轻量存活接口，避免与文档预览等请求争抢资源导致误判
+    await axios.get(`${origin}${HEALTH_PATH}`, { timeout: HEALTH_TIMEOUT })
+    failures = 0
     visible.value = false
   } catch (error) {
     const status = error?.response?.status
-    // 有明确 HTTP 响应且不是服务端错误，说明后端可访问
-    visible.value = Boolean(status && status >= 500) || !status
+    if (status && status < 500) {
+      // 后端有明确响应（包括旧版本没有 /health/live 的 404），说明服务可访问
+      failures = 0
+      visible.value = false
+    } else {
+      // 连续两次超时或 5xx 才提示，避免单次网络抖动或预览卡顿误报
+      failures += 1
+      visible.value = failures >= 2
+    }
   } finally {
     checking.value = false
   }
