@@ -10,6 +10,7 @@ import FeedbackAdmin from '../views/admin/FeedbackAdmin.vue'
 import Users from '../views/admin/Users.vue'
 import Departments from '../views/admin/Departments.vue'
 import FrontendComponents from '../views/admin/FrontendComponents.vue'
+import Agreement from '../views/admin/Agreement.vue'
 import Evaluation from '../views/admin/Evaluation.vue'
 import CacheAdmin from '../views/admin/CacheAdmin.vue'
 import AgentSettings from '../views/admin/AgentSettings.vue'
@@ -42,6 +43,7 @@ const routes = [
         component: FrontendComponents,
         meta: { title: '前端组件' }
       },
+      { path: 'agreement', name: 'admin-agreement', component: Agreement, meta: { title: '用户协议' } },
       { path: 'evaluation', name: 'admin-evaluation', component: Evaluation, meta: { title: '评估回归' } },
       { path: 'dashboard', name: 'admin-dashboard', component: Dashboard, meta: { title: '运营看板' } },
       { path: 'gaps', name: 'admin-gaps', component: KnowledgeGaps, meta: { title: '知识缺口' } },
