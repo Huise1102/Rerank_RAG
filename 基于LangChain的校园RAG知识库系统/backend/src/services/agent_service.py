@@ -9,6 +9,7 @@ from src.generation.chain import (
     REFUSAL,
     build_chain,
     build_citations,
+    build_sources_block,
     format_context,
 )
 from src.generation.llm import active_model_name, build_chat_model
@@ -139,6 +140,11 @@ async def stream_deep_answer(context: ChatContext, user) -> AsyncIterator[str]:
     answer = state.final_answer
     if not answer:
         answer = REFUSAL
+    if context.citations and not answer.strip().startswith(REFUSAL):
+        block = build_sources_block(context.citations, answer)
+        if block:
+            yield _sse("delta", {"content": block})
+            answer = f"{answer.rstrip()}{block}"
     clarification = state.clarifications > 0 and not context.citations
     transfer_required = not context.citations and not clarification
     total_ms = int((time.perf_counter() - started) * 1000)
