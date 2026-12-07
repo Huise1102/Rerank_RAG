@@ -2,7 +2,7 @@
   <div class="page users-page">
     <div class="page-header">
       <div>
-        <div class="muted">角色分为系统管理员、部门管理员、教职工和学生，禁用后已登录会话立即失效</div>
+        <div class="muted">角色分为系统管理员、部门管理员、教职工、学生和干部，禁用后已登录会话立即失效</div>
       </div>
       <el-button type="primary" @click="openCreate">新建用户</el-button>
     </div>
@@ -176,7 +176,8 @@ const roleLabels = {
   admin: '系统管理员',
   dept_admin: '部门管理员',
   staff: '教职工',
-  student: '学生'
+  student: '学生',
+  cadre: '干部'
 }
 const departments = ref([])
 const items = ref([])
@@ -201,7 +202,7 @@ const createForm = reactive({
 const editForm = reactive({ display_name: '', role: 'student', status: 'active', department_id: null })
 
 function roleType(role) {
-  return { admin: 'danger', dept_admin: 'warning', staff: 'primary', student: 'info' }[role] || 'info'
+  return { admin: 'danger', dept_admin: 'warning', staff: 'primary', student: 'info', cadre: 'success' }[role] || 'info'
 }
 
 function departmentName(row) {
