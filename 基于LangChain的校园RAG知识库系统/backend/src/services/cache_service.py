@@ -297,6 +297,15 @@ async def lookup_cached_answer(
     if not await citations_valid(db, entry.get("citations") or [], kb.id, scope):
         await cache.delete(entry_key)
         return None
+    await cache.record_sample_hit(
+        entry_key,
+        {
+            "kb_id": kb.id,
+            "question": normalize_question(question),
+            "index_epoch": int(entry.get("index_epoch", kb.index_epoch or 1)),
+            "created_at": entry.get("created_at") or utcnow().isoformat(timespec="seconds"),
+        },
+    )
     return entry
 
 
@@ -323,7 +332,7 @@ async def store_cached_answer(
         return False
     if detail.get("transfer_required"):
         return False
-    if scope.role not in {"admin", "dept_admin", "staff", "student"}:
+    if scope.role not in {"admin", "dept_admin", "staff", "student", "cadre"}:
         return False
     ttl_seconds = int(settings_row["ttl_days"]) * 86400
     now = utcnow()
