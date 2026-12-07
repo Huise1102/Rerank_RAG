@@ -27,6 +27,9 @@ async def login(
         payload.password,
         client_ip(request),
         request.headers.get("user-agent"),
+        payload.agreement_version,
+        payload.agreed,
+        payload.client,
     )
     return LoginResponse(access_token=token, user=UserOut.model_validate(user))
 
