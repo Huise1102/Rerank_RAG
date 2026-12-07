@@ -16,6 +16,7 @@ from src.api.routes import (
     departments,
     documents,
     feedback,
+    frontend_components,
     knowledge,
     logs,
     notifications,
@@ -41,4 +42,5 @@ api_router.include_router(notifications.router)
 api_router.include_router(admin_users.router)
 api_router.include_router(admin_feedback.router)
 api_router.include_router(admin_settings.router)
+api_router.include_router(frontend_components.router)
 api_router.include_router(logs.router)
