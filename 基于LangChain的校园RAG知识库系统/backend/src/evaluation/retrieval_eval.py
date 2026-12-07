@@ -15,7 +15,7 @@ from src.retrieval.scope import RetrievalScope
 
 
 def build_eval_scope(role: str = "admin", department_id: int | None = None) -> RetrievalScope:
-    allow_department = role in {"staff", "dept_admin", "admin"} and (
+    allow_department = role in {"staff", "dept_admin", "admin", "cadre"} and (
         department_id is not None or role == "admin"
     )
     return RetrievalScope(
