@@ -67,12 +67,6 @@
           >
             <el-option v-for="item in strategies" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
-          <el-switch
-            v-if="deepAvailable && componentSettings.isVisible('agent_switch')"
-            v-model="deepMode"
-            active-text="智能问答"
-            :disabled="sending"
-          />
           <el-tag
             v-if="componentSettings.isVisible('qa_settings') && currentStrategy"
             type="info"
@@ -237,7 +231,7 @@
           <div class="composer-bar">
             <div class="composer-chips">
               <button
-                v-if="deepAvailable"
+                v-if="deepAvailable && componentSettings.isVisible('agent_switch')"
                 class="composer-chip"
                 :class="{ active: deepMode }"
                 type="button"
@@ -367,13 +361,6 @@
             <el-option v-for="item in strategies" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </div>
-        <div
-          v-if="deepAvailable && componentSettings.isVisible('agent_switch')"
-          class="filter-switch"
-        >
-          <span>智能问答</span>
-          <el-switch v-model="deepMode" :disabled="sending" />
-        </div>
       </div>
       <el-button type="primary" style="width: 100%; margin-top: 12px" @click="filterDrawer = false">
         完成
@@ -468,6 +455,7 @@ const citationSource = ref(null)
 const abortController = ref(null)
 const deepMode = ref(false)
 const deepAvailable = ref(false)
+const deepKbId = ref(null)
 const traceDrawer = ref(false)
 const traceMessage = ref(null)
 const recording = ref(false)
@@ -553,22 +541,50 @@ function updateViewport() {
   }
 }
 
+async function capabilityFor(kbIdValue) {
+  const data = await getChatCapabilities(kbIdValue)
+  return Boolean(data.deep_enabled)
+}
+
 async function refreshCapabilities() {
-  if (!kbId.value) {
-    deepAvailable.value = false
-    deepMode.value = false
-    return
-  }
-  try {
-    const data = await getChatCapabilities(kbId.value)
-    deepAvailable.value = Boolean(data.deep_enabled)
+  if (kbId.value) {
+    try {
+      deepAvailable.value = await capabilityFor(kbId.value)
+    } catch {
+      deepAvailable.value = false
+    }
+    deepKbId.value = deepAvailable.value ? kbId.value : null
     if (!deepAvailable.value) {
       deepMode.value = false
     }
-  } catch {
-    deepAvailable.value = false
-    deepMode.value = false
+    return
   }
+
+  // 问答设置关闭时自动检索全部知识库，智能问答需要一个可用知识库
+  if (deepKbId.value) {
+    try {
+      if (await capabilityFor(deepKbId.value)) {
+        deepAvailable.value = true
+        return
+      }
+    } catch {
+      // 继续扫描其它知识库
+    }
+    deepKbId.value = null
+  }
+  for (const kb of kbList.value) {
+    try {
+      if (await capabilityFor(kb.id)) {
+        deepKbId.value = kb.id
+        deepAvailable.value = true
+        return
+      }
+    } catch {
+      // 忽略单个知识库的检测失败
+    }
+  }
+  deepAvailable.value = false
+  deepMode.value = false
 }
 
 watch(kbId, () => {
@@ -836,7 +852,7 @@ async function send() {
       signal: abortController.value.signal,
       body: JSON.stringify({
         question,
-        kb_id: kbId.value,
+        kb_id: deepMode.value ? kbId.value || deepKbId.value : kbId.value,
         conversation_id: activeId.value,
         strategy_id: strategyId.value,
         mode: deepMode.value ? 'deep' : 'fast',
