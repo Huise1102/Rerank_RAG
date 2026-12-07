@@ -655,15 +655,6 @@ body,
   margin-bottom: 6px;
 }
 
-.filter-switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 14px;
-  color: #303133;
-  padding: 4px 2px;
-}
-
 .back-to-bottom {
   position: sticky;
   bottom: 12px;
