@@ -77,6 +77,26 @@ def _bump_index_epoch(kb: KnowledgeBase) -> None:
     kb.index_epoch = int(kb.index_epoch or 1) + 1
 
 
+async def _validate_department_ids(
+    db: AsyncSession, department_ids: list[int] | None
+) -> list[int]:
+    normalized = sorted({int(item) for item in (department_ids or [])})
+    if not normalized:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="请至少选择一个部门")
+    result = await db.execute(
+        select(Department.id).where(
+            Department.id.in_(normalized), Department.status == "active"
+        )
+    )
+    found = set(result.scalars().all())
+    if len(found) != len(normalized):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="指定部门包含不存在或已停用的部门",
+        )
+    return normalized
+
+
 def _visible_kb_statement(user: User):
     """构造「当前用户可查看的已发布知识库」查询。"""
     statement = (
@@ -86,7 +106,7 @@ def _visible_kb_statement(user: User):
     )
     if user.role == "student":
         statement = statement.where(KnowledgeBase.visibility == "public")
-    elif user.role in {"staff", "dept_admin"}:
+    elif user.role in {"staff", "dept_admin", "cadre"}:
         statement = statement.where(
             or_(
                 KnowledgeBase.visibility == "public",
@@ -95,19 +115,26 @@ def _visible_kb_statement(user: User):
                     KnowledgeBase.department_id == user.department_id,
                     Department.status == "active",
                 ),
+                KnowledgeBase.visibility == "departments",
             )
         )
     else:
         statement = statement.where(
-            or_(
-                KnowledgeBase.visibility == "public",
-                and_(
-                    KnowledgeBase.visibility == "department",
-                    Department.status == "active",
-                ),
-            )
+            KnowledgeBase.visibility.in_(["public", "department", "departments"])
         )
     return statement
+
+
+def _filter_visible_kbs(kbs: list[KnowledgeBase], user: User) -> list[KnowledgeBase]:
+    """在 Python 侧过滤多部门知识库，避免依赖数据库 JSON 函数。"""
+    if user.role == "admin":
+        return kbs
+    return [
+        kb
+        for kb in kbs
+        if kb.visibility != "departments"
+        or (user.department_id is not None and user.department_id in (kb.department_ids or []))
+    ]
 
 
 async def _get_visible_kb(db: AsyncSession, kb_id: int, user: User) -> KnowledgeBase:
@@ -117,6 +144,8 @@ async def _get_visible_kb(db: AsyncSession, kb_id: int, user: User) -> Knowledge
     )
     kb = result.scalar_one_or_none()
     if kb is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="知识库不存在")
+    if not _filter_visible_kbs([kb], user):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="知识库不存在")
     return kb
 
@@ -128,7 +157,7 @@ async def list_visible_knowledge_bases(
 ):
     """返回当前用户可用于问答的知识库。"""
     result = await db.execute(_visible_kb_statement(user).order_by(KnowledgeBase.id))
-    return result.scalars().all()
+    return _filter_visible_kbs(result.scalars().all(), user)
 
 
 @router.get("/knowledge-bases/{kb_id}", response_model=KbDetailOut)
@@ -250,9 +279,15 @@ async def create_knowledge_base(
     if exists.scalar_one_or_none() is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="知识库名称已存在")
     department_id = payload.department_id
+    department_ids = None
     if user.role == "dept_admin":
         department_id = user.department_id
-    validate_kb_visibility(user.role, payload.visibility, department_id, user.department_id)
+    if payload.visibility == "departments":
+        department_ids = await _validate_department_ids(db, payload.department_ids)
+        department_id = None
+    validate_kb_visibility(
+        user.role, payload.visibility, department_id, user.department_id, department_ids
+    )
     owner_id = payload.owner_user_id or user.id
     if payload.owner_user_id is not None:
         owner_exists = await db.execute(
@@ -268,6 +303,7 @@ async def create_knowledge_base(
         description=payload.description,
         status=payload.status,
         department_id=department_id,
+        department_ids=department_ids,
         visibility=payload.visibility,
         owner_user_id=owner_id,
         review_cycle_days=payload.review_cycle_days,
@@ -297,16 +333,32 @@ async def update_knowledge_base(
     _require_kb_manage(user, kb)
 
     target_visibility = payload.visibility or kb.visibility
+    target_department = None
+    target_department_ids = None
     if user.role == "dept_admin":
         target_visibility = "department"
         target_department = user.department_id
     elif target_visibility == "public":
         target_department = None
+    elif target_visibility == "departments":
+        target_department = None
+        raw_ids = (
+            payload.department_ids
+            if payload.department_ids is not None
+            else (kb.department_ids or [])
+        )
+        target_department_ids = await _validate_department_ids(db, raw_ids)
     else:
         target_department = (
             payload.department_id if payload.department_id is not None else kb.department_id
         )
-    validate_kb_visibility(user.role, target_visibility, target_department, user.department_id)
+    validate_kb_visibility(
+        user.role,
+        target_visibility,
+        target_department,
+        user.department_id,
+        target_department_ids,
+    )
 
     scope_changed = False
     if payload.name is not None:
@@ -321,9 +373,12 @@ async def update_knowledge_base(
     if payload.status is not None and payload.status != kb.status:
         kb.status = payload.status
         scope_changed = True
-    if target_visibility != kb.visibility or target_department != kb.department_id:
+    if target_visibility != kb.visibility or target_department != kb.department_id or sorted(
+        kb.department_ids or []
+    ) != sorted(target_department_ids or []):
         kb.visibility = target_visibility
         kb.department_id = target_department
+        kb.department_ids = target_department_ids or None
         scope_changed = True
     if payload.owner_user_id is not None:
         kb.owner_user_id = payload.owner_user_id
