@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import settings
 from src.core.security import create_access_token, hash_password, verify_password
 from src.db.models import AuditLog, AuthSession, User, utcnow
+from src.services.agreement_service import get_agreement, record_agreement
 from src.utils.ratelimit import get_counter, increment_counter, reset_counter
 
 
@@ -21,6 +22,9 @@ async def authenticate(
     password: str,
     ip: str,
     user_agent: str | None,
+    agreement_version: str | None = None,
+    agreed: bool = False,
+    client: str = "user",
 ) -> tuple[str, User]:
     key = _login_key(ip, username)
     failures = await get_counter(key, settings.login_window_seconds)
@@ -45,7 +49,21 @@ async def authenticate(
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="账号已被禁用，请联系管理员")
 
     await reset_counter(key)
-    return await issue_session(db, user, ip, user_agent, action="login")
+    agreement = await get_agreement(db)
+    if not agreed or (agreement_version or "").strip() != agreement["version"]:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail=f"请先阅读并同意《{agreement['title']}》",
+        )
+    await record_agreement(db, user.id, agreement["version"], client, ip, user_agent)
+    return await issue_session(
+        db,
+        user,
+        ip,
+        user_agent,
+        action="login",
+        detail=f"同意用户协议 v{agreement['version']}",
+    )
 
 
 async def issue_session(
