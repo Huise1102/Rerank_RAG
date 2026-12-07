@@ -14,7 +14,7 @@ from src.db.models import StrategyPreset
 from src.retrieval import bm25, canonical
 from src.retrieval.pinpoint import PinpointRetriever
 from src.retrieval.rerank import MetadataBoostReranker
-from src.retrieval.scope import RetrievalScope, build_chroma_filter
+from src.retrieval.scope import RetrievalScope, build_chroma_filter, metadata_allowed
 from src.retrieval.vector_store import get_embeddings, get_vector_store
 
 
@@ -43,6 +43,21 @@ class TrackingRetriever(BaseRetriever):
         self.bucket.clear()
         self.bucket.extend(documents)
         return documents
+
+
+class ScopeFilterRetriever(BaseRetriever):
+    """最终结果兜底过滤，处理向量检索无法表达的多部门包含关系。"""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    inner: BaseRetriever
+    scope: RetrievalScope
+
+    def _get_relevant_documents(
+        self, query: str, *, run_manager: CallbackManagerForRetrieverRun
+    ) -> list[Document]:
+        documents = self.inner.invoke(query)
+        return [doc for doc in documents if metadata_allowed(doc.metadata, self.scope)]
 
 
 class ScopedBM25Retriever(BaseRetriever):
@@ -145,6 +160,8 @@ def build_retriever(
     else:
         base = canonical.CanonicalizeRetriever(inner=base, kb_id=kb_id)
         base = PinpointRetriever(inner=base, kb_id=kb_id, scope=scope)
+
+    base = ScopeFilterRetriever(inner=base, scope=scope)
 
     return RetrievalBundle(
         retriever=base,
