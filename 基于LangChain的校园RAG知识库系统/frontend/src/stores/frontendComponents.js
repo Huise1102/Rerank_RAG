@@ -16,9 +16,8 @@ const FALLBACK = {
   message_strategy: true,
   cache_badge: true,
   agent_status: true,
-  strategy_selector: true,
-  agent_switch: true,
-  kb_selector: true
+  qa_settings: true,
+  agent_switch: true
 }
 
 export const useFrontendComponentsStore = defineStore('frontendComponents', {
@@ -47,8 +46,9 @@ export const useFrontendComponentsStore = defineStore('frontendComponents', {
         this.loaded = true
         this.error = ''
       } catch (error) {
-        this.items = { ...FALLBACK }
-        this.loaded = false
+        if (!this.loaded) {
+          this.items = { ...FALLBACK }
+        }
         this.error = '前端组件配置加载失败，已按默认展示'
       } finally {
         this.loading = false
