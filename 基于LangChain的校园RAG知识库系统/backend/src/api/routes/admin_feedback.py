@@ -211,3 +211,31 @@ async def handle_feedback(
     submitter = await db.get(User, updated.user_id)
     kb = await db.get(KnowledgeBase, updated.kb_id) if updated.kb_id else None
     return _serialize(updated, submitter, kb.name if kb else None)
+
+
+@router.delete("/{feedback_id}")
+async def delete_feedback(
+    feedback_id: int,
+    request: Request,
+    admin: User = Depends(require_document_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    feedback = await db.get(Feedback, feedback_id)
+    if feedback is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="反馈不存在")
+    _ensure_feedback_scope(admin, feedback)
+    ticket_no = feedback.ticket_no
+    db.add(
+        AuditLog(
+            user_id=admin.id,
+            username=admin.username,
+            action="delete_feedback",
+            target_type="feedback",
+            target_id=str(feedback_id),
+            detail=f"删除工单 {ticket_no}",
+            ip=client_ip(request),
+        )
+    )
+    await db.delete(feedback)
+    await db.commit()
+    return {"ok": True}
