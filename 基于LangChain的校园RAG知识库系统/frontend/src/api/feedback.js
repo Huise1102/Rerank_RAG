@@ -24,6 +24,10 @@ export function handleFeedback(id, payload) {
   return request.patch(`/admin/feedback/${id}`, payload)
 }
 
+export function deleteFeedback(id) {
+  return request.delete(`/admin/feedback/${id}`)
+}
+
 export function submitTransfer(payload) {
   return request.post('/feedback/transfer', payload)
 }
