@@ -63,12 +63,18 @@ def build_chunk_metadata(
         "department_id": int(document.department_id or 0),
         "department_name": department_name,
         "visibility": document.visibility,
+        "department_scope": _department_scope(document.department_ids),
         "lifecycle_status": version.lifecycle_status,
         "effective_date": effective.isoformat(),
         "effective_ts": _date_ts(effective.isoformat()),
         "repealed_at": repealed,
         "repealed_ts": _repealed_ts(repealed),
     }
+
+
+def _department_scope(department_ids) -> str:
+    normalized = sorted({int(item) for item in (department_ids or [])})
+    return "," + ",".join(str(item) for item in normalized) + "," if normalized else ""
 
 
 def _collect_store_documents(store) -> list[LangDocument]:
@@ -112,6 +118,7 @@ def _index_version_sync(
         "department_id": document_data.get("department_id") or 0,
         "department_name": department_name,
         "visibility": document_data["visibility"],
+        "department_scope": _department_scope(document_data.get("department_ids")),
         "lifecycle_status": version_data["lifecycle_status"],
         "effective_date": version_data["effective_date"],
         "source": document_data["filename"],
@@ -130,6 +137,7 @@ def _index_version_sync(
             "department_id": document_data.get("department_id") or 0,
             "department_name": department_name,
             "visibility": document_data["visibility"],
+            "department_scope": _department_scope(document_data.get("department_ids")),
             "lifecycle_status": version_data["lifecycle_status"],
             "effective_date": version_data["effective_date"],
             "effective_ts": _date_ts(version_data["effective_date"]),
@@ -200,6 +208,7 @@ async def parse_and_index_version(
         "title": document.title,
         "doc_no": document.doc_no,
         "department_id": document.department_id,
+        "department_ids": document.department_ids,
         "visibility": document.visibility,
     }
     try:
@@ -330,6 +339,7 @@ def _rebuild_kb_sync(kb_id: int, entries: list[dict], strategy: str) -> dict:
                 "department_id": entry["department_id"],
                 "department_name": entry["department_name"],
                 "visibility": entry["visibility"],
+                "department_scope": entry.get("department_scope", ""),
                 "lifecycle_status": entry["lifecycle_status"],
                 "effective_date": entry["effective_date"],
                 "source": entry["filename"],
@@ -349,6 +359,7 @@ def _rebuild_kb_sync(kb_id: int, entries: list[dict], strategy: str) -> dict:
                         "department_id": entry["department_id"],
                         "department_name": entry["department_name"],
                         "visibility": entry["visibility"],
+                        "department_scope": entry.get("department_scope", ""),
                         "lifecycle_status": entry["lifecycle_status"],
                         "effective_date": entry["effective_date"],
                         "effective_ts": _date_ts(entry["effective_date"]),
@@ -412,6 +423,8 @@ async def rebuild_kb_with_versions(db: AsyncSession, kb_id: int) -> dict:
                 "doc_no": document.doc_no or "",
                 "version_label": version.version_label,
                 "department_id": document.department_id or 0,
+                "department_ids": document.department_ids,
+                "department_scope": _department_scope(document.department_ids),
                 "department_name": department.name if department else "",
                 "visibility": document.visibility,
                 "lifecycle_status": version.lifecycle_status,
