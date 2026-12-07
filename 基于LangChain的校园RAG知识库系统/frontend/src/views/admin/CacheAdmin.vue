@@ -98,7 +98,7 @@
       <div class="panel-head">
         <div class="panel-title">
           最近缓存样本
-          <span class="count">共 {{ samples.length }} 条</span>
+          <span class="count">共 {{ sampleTotal }} 条</span>
         </div>
         <div class="sample-actions">
           <el-select v-model="clearKbId" clearable placeholder="全部知识库" style="width: 220px">
@@ -109,6 +109,7 @@
               :value="item.kb_id"
             />
           </el-select>
+          <el-button :loading="exporting" @click="exportSamples">导出 CSV</el-button>
           <el-button type="warning" plain :loading="clearing" @click="doClear">清理缓存</el-button>
         </div>
       </div>
@@ -117,6 +118,12 @@
         <el-table-column prop="kb_id" label="知识库" width="90" />
         <el-table-column prop="index_epoch" label="索引版本" width="90" />
         <el-table-column prop="created_at" label="写入时间" width="170" />
+        <el-table-column label="近30天刷新" width="110">
+          <template #default="{ row }">{{ row.hits || 0 }}</template>
+        </el-table-column>
+        <el-table-column label="最近刷新" width="170">
+          <template #default="{ row }">{{ row.last_hit_at || '-' }}</template>
+        </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
             <el-tag v-if="row.flagged" type="danger" size="small">疑似误答</el-tag>
@@ -129,7 +136,7 @@
           </template>
         </el-table-column>
       </el-table>
-      <div class="table-tip muted">文档发布、废止、可见性变化会自动使旧缓存失效</div>
+      <div class="table-tip muted">仅显示近 30 天刷新次数最多的 3 条；导出 CSV 可查看后台保留的 100 条。文档发布、废止、可见性变化会自动使旧缓存失效</div>
     </section>
   </div>
 </template>
@@ -157,9 +164,11 @@ const days = ref(7)
 const stats = ref({})
 const settings = ref({})
 const samples = ref([])
+const sampleTotal = ref(0)
 const clearKbId = ref(null)
 const saving = ref(false)
 const clearing = ref(false)
+const exporting = ref(false)
 const form = reactive({
   enabled: true,
   ttl_days: 7,
@@ -230,11 +239,12 @@ async function load() {
     const [statsData, settingsData, sampleData] = await Promise.all([
       getCacheStats(days.value),
       getCacheSettings(),
-      listCacheSamples(20)
+      listCacheSamples(3)
     ])
     stats.value = statsData
     settings.value = settingsData
     samples.value = sampleData.samples || []
+    sampleTotal.value = Number(sampleData.total ?? samples.value.length)
     Object.assign(form, {
       enabled: Boolean(settingsData.enabled),
       ttl_days: Number(settingsData.ttl_days || 7),
@@ -288,6 +298,44 @@ async function flagSample(row) {
     await load()
   } catch (error) {
     ElMessage.error(error?.response?.data?.detail || '标记失败')
+  }
+}
+
+async function exportSamples() {
+  exporting.value = true
+  try {
+    const data = await listCacheSamples(100)
+    const rows = data.samples || []
+    const header = ['归一化问题', '知识库', '索引版本', '写入时间', '近30天刷新次数', '最近刷新时间', '状态']
+    const lines = [
+      header,
+      ...rows.map((row) => [
+        row.question || '',
+        row.kb_id ?? '',
+        row.index_epoch ?? '',
+        row.created_at || '',
+        row.hits || 0,
+        row.last_hit_at || '',
+        row.flagged ? '疑似误答' : '正常'
+      ])
+    ]
+    const csv = '\ufeff' + lines
+      .map((line) => line.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\r\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `缓存样本_${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+    ElMessage.success(`已导出 ${rows.length} 条缓存样本`)
+  } catch (error) {
+    ElMessage.error(error?.response?.data?.detail || '导出失败')
+  } finally {
+    exporting.value = false
   }
 }
 
