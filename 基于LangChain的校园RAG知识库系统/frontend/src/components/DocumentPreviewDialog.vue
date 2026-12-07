@@ -43,16 +43,27 @@
           </div>
           <template v-else>
             <div class="doc-preview-toolbar">
-              <el-button size="small" :disabled="pdfPage <= 1" @click="changePdfPage(-1)">
+              <el-button size="small" :disabled="pdfPage <= 1" @click="jumpToPage(pdfPage - 1)">
                 上一页
               </el-button>
               <span>第 {{ pdfPage }} / {{ pdfPages }} 页</span>
-              <el-button size="small" :disabled="pdfPage >= pdfPages" @click="changePdfPage(1)">
+              <el-button size="small" :disabled="pdfPage >= pdfPages" @click="jumpToPage(pdfPage + 1)">
                 下一页
               </el-button>
             </div>
-            <div class="doc-preview-canvas-wrap">
-              <canvas ref="pdfCanvas" class="doc-preview-canvas"></canvas>
+            <div ref="pagesContainer" class="doc-preview-pages" @scroll.passive="onScroll">
+              <div
+                v-for="slot in pageSlots"
+                :key="slot.num"
+                :ref="(element) => setPageRef(slot.num, element)"
+                class="doc-preview-page"
+                :style="{ aspectRatio: `${slot.w} / ${slot.h}` }"
+              >
+                <canvas
+                  :ref="(element) => setCanvasRef(slot.num, element)"
+                  class="doc-preview-canvas"
+                ></canvas>
+              </div>
             </div>
           </template>
         </div>
@@ -77,7 +88,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { previewVisibleDocument } from '../api/knowledge'
@@ -100,7 +111,8 @@ const blobUrl = ref('')
 const blobData = ref(null)
 const textContent = ref('')
 
-const pdfCanvas = ref(null)
+const pagesContainer = ref(null)
+const pageSlots = ref([])
 const pdfLoading = ref(false)
 const pdfError = ref('')
 const pdfPage = ref(1)
@@ -111,9 +123,17 @@ const PDFJS_CDNS = [
   'https://unpkg.com/pdfjs-dist@4.10.38/legacy'
 ]
 
+// 只渲染视口附近的页面，远离视口的页面释放画布，避免长文档占满内存
+const RENDER_BUFFER = 1.5
+const KEEP_BUFFER = 4
+
 let pdfDocument = null
-let pdfRenderTask = null
 let pdfLibPromise = null
+let scrollRaf = 0
+const pageRefs = new Map()
+const canvasRefs = new Map()
+const renderedPages = new Set()
+const pendingPages = new Set()
 
 const markdownHtml = computed(() => {
   try {
@@ -144,44 +164,136 @@ async function loadPdfJs() {
   return pdfLibPromise
 }
 
-async function renderPdfPage(pageNumber) {
-  if (!pdfDocument || !pdfCanvas.value) {
+function setPageRef(pageNumber, element) {
+  if (element) {
+    pageRefs.set(pageNumber, element)
+  } else {
+    pageRefs.delete(pageNumber)
+  }
+}
+
+function setCanvasRef(pageNumber, element) {
+  if (element) {
+    canvasRefs.set(pageNumber, element)
+  } else {
+    canvasRefs.delete(pageNumber)
+  }
+}
+
+async function renderPageInto(pageNumber) {
+  if (!pdfDocument || renderedPages.has(pageNumber) || pendingPages.has(pageNumber)) {
     return
   }
-  if (pdfRenderTask) {
-    pdfRenderTask.cancel()
-    pdfRenderTask = null
+  const canvas = canvasRefs.get(pageNumber)
+  const slot = pageRefs.get(pageNumber)
+  if (!canvas || !slot) {
+    return
   }
-  const page = await pdfDocument.getPage(pageNumber)
-  const baseViewport = page.getViewport({ scale: 1 })
-  const containerWidth = pdfCanvas.value.parentElement?.clientWidth || window.innerWidth
-  const scale = Math.min(2.5, Math.max(0.5, (containerWidth - 24) / baseViewport.width))
-  const viewport = page.getViewport({ scale })
-  const canvas = pdfCanvas.value
-  const context = canvas.getContext('2d')
-  if (!context) {
-    throw new Error('无法创建画布')
-  }
-  const ratio = Math.min(3, Math.max(1, window.devicePixelRatio || 1))
-  canvas.width = Math.floor(viewport.width * ratio)
-  canvas.height = Math.floor(viewport.height * ratio)
-  canvas.style.width = '100%'
-  canvas.style.maxWidth = `${Math.floor(viewport.width)}px`
-  canvas.style.height = 'auto'
-  pdfRenderTask = page.render({
-    canvasContext: context,
-    viewport,
-    transform: ratio > 1 ? [ratio, 0, 0, ratio, 0, 0] : null
-  })
+  pendingPages.add(pageNumber)
   try {
-    await pdfRenderTask.promise
-  } catch (error) {
-    if (error?.name !== 'RenderingCancelledException') {
-      throw error
+    const page = await pdfDocument.getPage(pageNumber)
+    const baseViewport = page.getViewport({ scale: 1 })
+    const width = slot.clientWidth || window.innerWidth
+    const scale = Math.min(2.4, Math.max(0.4, (width - 2) / baseViewport.width))
+    const viewport = page.getViewport({ scale })
+    const context = canvas.getContext('2d')
+    if (!context) {
+      throw new Error('无法创建画布')
     }
+    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+    canvas.width = Math.floor(viewport.width * dpr)
+    canvas.height = Math.floor(viewport.height * dpr)
+    const task = page.render({
+      canvasContext: context,
+      viewport,
+      transform: dpr > 1 ? [dpr, 0, 0, dpr, 0, 0] : null
+    })
+    try {
+      await task.promise
+    } catch (error) {
+      if (error?.name !== 'RenderingCancelledException') {
+        throw error
+      }
+    }
+    // 用真实页面比例校正占位高度，减少翻页时的跳动
+    slot.style.aspectRatio = `${Math.round(baseViewport.width)} / ${Math.round(baseViewport.height)}`
+    renderedPages.add(pageNumber)
+  } catch (error) {
+    // 渲染失败保留占位，滚动回该页时会再次尝试
   } finally {
-    pdfRenderTask = null
+    pendingPages.delete(pageNumber)
   }
+}
+
+function releasePage(pageNumber) {
+  const canvas = canvasRefs.get(pageNumber)
+  if (canvas) {
+    canvas.width = 0
+    canvas.height = 0
+  }
+  renderedPages.delete(pageNumber)
+}
+
+function updateActivePage() {
+  const container = pagesContainer.value
+  if (!container) {
+    return
+  }
+  const probe = container.scrollTop + container.clientHeight * 0.4
+  let current = pdfPage.value
+  for (const slot of pageSlots.value) {
+    const element = pageRefs.get(slot.num)
+    if (!element) {
+      continue
+    }
+    if (element.offsetTop <= probe && element.offsetTop + element.offsetHeight > probe) {
+      current = slot.num
+      break
+    }
+  }
+  if (current !== pdfPage.value) {
+    pdfPage.value = current
+  }
+}
+
+function renderVisiblePages() {
+  const container = pagesContainer.value
+  if (!container || !pdfDocument) {
+    return
+  }
+  const height = container.clientHeight || 1
+  const top = container.scrollTop
+  const renderMin = top - height * RENDER_BUFFER
+  const renderMax = top + height * (1 + RENDER_BUFFER)
+  const keepMin = top - height * KEEP_BUFFER
+  const keepMax = top + height * (1 + KEEP_BUFFER)
+  for (const slot of pageSlots.value) {
+    const element = pageRefs.get(slot.num)
+    if (!element) {
+      continue
+    }
+    const slotTop = element.offsetTop
+    const slotBottom = slotTop + element.offsetHeight
+    const inRender = slotBottom >= renderMin && slotTop <= renderMax
+    if (inRender) {
+      if (!renderedPages.has(slot.num)) {
+        renderPageInto(slot.num)
+      }
+    } else if (renderedPages.has(slot.num) && (slotBottom < keepMin || slotTop > keepMax)) {
+      releasePage(slot.num)
+    }
+  }
+  updateActivePage()
+}
+
+function onScroll() {
+  if (scrollRaf) {
+    return
+  }
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0
+    renderVisiblePages()
+  })
 }
 
 async function renderPdf() {
@@ -201,10 +313,17 @@ async function renderPdf() {
     pdfDocument = doc
     pdfPages.value = doc.numPages
     pdfPage.value = 1
-    // 先让加载占位退出，确保 canvas 已经挂载，再渲染第一页
+    const firstPage = await doc.getPage(1)
+    const baseViewport = firstPage.getViewport({ scale: 1 })
+    pageSlots.value = Array.from({ length: doc.numPages }, (_, index) => ({
+      num: index + 1,
+      w: Math.round(baseViewport.width),
+      h: Math.round(baseViewport.height)
+    }))
+    // 先让加载占位退出，确保画布挂载后再按视口渲染
     pdfLoading.value = false
     await nextTick()
-    await renderPdfPage(1)
+    renderVisiblePages()
   } catch (error) {
     if (props.modelValue) {
       pdfError.value = 'PDF 预览加载失败，可打开原文或下载查看'
@@ -214,32 +333,33 @@ async function renderPdf() {
   }
 }
 
-async function changePdfPage(delta) {
-  const target = pdfPage.value + delta
+function jumpToPage(target) {
   if (target < 1 || target > pdfPages.value) {
     return
   }
-  pdfPage.value = target
-  try {
-    await renderPdfPage(target)
-  } catch (error) {
-    pdfError.value = 'PDF 页面加载失败，可打开原文或下载查看'
+  const container = pagesContainer.value
+  const element = pageRefs.get(target)
+  if (!container || !element) {
+    return
   }
+  container.scrollTo({ top: Math.max(0, element.offsetTop - 6), behavior: 'smooth' })
+  pdfPage.value = target
 }
 
 function destroyPdf() {
-  if (pdfRenderTask) {
-    try {
-      pdfRenderTask.cancel()
-    } catch {
-      // 取消渲染无需处理
-    }
-    pdfRenderTask = null
+  if (scrollRaf) {
+    cancelAnimationFrame(scrollRaf)
+    scrollRaf = 0
   }
   if (pdfDocument) {
     pdfDocument.destroy()
     pdfDocument = null
   }
+  pageSlots.value = []
+  pageRefs.clear()
+  canvasRefs.clear()
+  renderedPages.clear()
+  pendingPages.clear()
   pdfLoading.value = false
   pdfError.value = ''
   pdfPage.value = 1
@@ -342,7 +462,24 @@ watch(
   }
 )
 
-onBeforeUnmount(destroyPdf)
+function handleResize() {
+  if (!props.mobile || !pdfDocument) {
+    return
+  }
+  for (const pageNumber of Array.from(renderedPages)) {
+    releasePage(pageNumber)
+  }
+  renderVisiblePages()
+}
+
+onMounted(() => {
+  window.addEventListener('resize', handleResize)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', handleResize)
+  destroyPdf()
+})
 </script>
 
 <style scoped>
@@ -354,10 +491,14 @@ onBeforeUnmount(destroyPdf)
   margin-bottom: 12px;
   color: #606266;
   font-size: 13px;
+  flex: none;
 }
 
 .doc-preview-body {
-  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 .doc-preview-frame {
@@ -370,12 +511,15 @@ onBeforeUnmount(destroyPdf)
 
 .doc-preview-mobile {
   display: flex;
+  flex: 1;
+  min-height: 0;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .doc-preview-toolbar {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   gap: 12px;
@@ -383,22 +527,38 @@ onBeforeUnmount(destroyPdf)
   font-size: 13px;
 }
 
-.doc-preview-canvas-wrap {
-  max-height: 65vh;
-  overflow: auto;
-  padding: 8px;
+.doc-preview-pages {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px;
   border-radius: 6px;
-  background: #f5f7fa;
-  text-align: center;
+  background: #eef1f5;
+}
+
+.doc-preview-page {
+  position: relative;
+  width: 100%;
+  margin: 0 auto 10px;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
+}
+
+.doc-preview-page:last-child {
+  margin-bottom: 0;
 }
 
 .doc-preview-canvas {
+  position: absolute;
+  inset: 0;
   display: block;
-  margin: 0 auto;
-  max-width: 100%;
-  height: auto;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   background: #ffffff;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
 }
 
 .doc-preview-text {
@@ -426,5 +586,30 @@ onBeforeUnmount(destroyPdf)
 
 .doc-preview-state p {
   margin: 0 0 14px;
+}
+</style>
+
+<style>
+/* 手机全屏时让文档区域填满屏幕，只滚动文档本身 */
+.doc-preview-dialog.is-fullscreen {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.doc-preview-dialog.is-fullscreen .el-dialog__header {
+  flex: none;
+}
+
+.doc-preview-dialog.is-fullscreen .el-dialog__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.doc-preview-dialog.is-fullscreen .el-dialog__footer {
+  flex: none;
 }
 </style>
