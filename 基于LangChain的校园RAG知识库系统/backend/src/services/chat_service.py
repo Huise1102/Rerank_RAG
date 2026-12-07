@@ -33,7 +33,8 @@ from src.generation.chain import (
     format_context,
 )
 from src.generation.llm import active_model_name, build_chat_model, llm_available
-from src.retrieval.retrievers import build_retriever
+from src.retrieval.rerank import MetadataBoostReranker
+from src.retrieval.retrievers import build_retriever, get_cross_encoder
 from src.retrieval.scope import RetrievalScope
 from src.schemas.chat import ChatRequest
 from src.services.agent_settings import deep_allowed, get_agent_settings
@@ -198,6 +199,105 @@ async def _resolve_chat_kb(db: AsyncSession, kb_id: int, user: User) -> Knowledg
     return kb
 
 
+async def _resolve_visible_kbs(db: AsyncSession, user: User) -> list[KnowledgeBase]:
+    """按用户角色和部门解析全部可问答的已发布知识库。"""
+    result = await db.execute(
+        select(KnowledgeBase)
+        .where(KnowledgeBase.status == "published")
+        .order_by(KnowledgeBase.id)
+    )
+    candidates = list(result.scalars().all())
+    user_department = await db.get(Department, user.department_id) if user.department_id else None
+    department_status = user_department.status if user_department else None
+    return [
+        kb
+        for kb in candidates
+        if can_access_kb(
+            user.role,
+            user.department_id,
+            kb.visibility,
+            kb.department_id,
+            kb.department_ids,
+            kb.status,
+            department_status,
+        )
+    ]
+
+
+async def _retrieve_multi_kb(
+    kbs: list[KnowledgeBase],
+    preset: StrategyPreset | None,
+    scope: RetrievalScope,
+    question: str,
+) -> tuple[list, int, int, bool, dict, dict]:
+    """对多个知识库并行检索，合并去重后统一精排。"""
+    bundles: list[tuple[KnowledgeBase, object]] = []
+    for kb in kbs:
+        try:
+            bundle = build_retriever(
+                kb.id,
+                preset,
+                scope,
+                rerank_override=False,
+                vector_top_k_override=20,
+                bm25_top_k_override=20,
+            )
+        except ValueError as exc:
+            logger.warning("知识库 %s 暂不可检索：%s", kb.id, exc)
+            continue
+        bundles.append((kb, bundle))
+
+    if not bundles:
+        return [], 0, 0, False, {}, {}
+
+    outcomes = await asyncio.gather(
+        *(bundle.retriever.ainvoke(question) for _, bundle in bundles),
+        return_exceptions=True,
+    )
+    merged = []
+    seen: set[str] = set()
+    vector_hits = 0
+    bm25_hits = 0
+    fields: dict = {}
+    hit_counts: dict[int, int] = {}
+    per_kb_limit = max(5, 60 // len(bundles))
+
+    for (kb, bundle), outcome in zip(bundles, outcomes):
+        if isinstance(outcome, Exception):
+            logger.warning("知识库 %s 检索失败：%s", kb.id, outcome)
+            continue
+        vector_hits += len(bundle.vector_tracker.bucket) if bundle.vector_tracker else 0
+        bm25_hits += len(bundle.bm25_tracker.bucket) if bundle.bm25_tracker else 0
+        hit_counts[kb.id] = len(outcome)
+        if not fields:
+            fields = dict(bundle.fields)
+        for doc in list(outcome)[:per_kb_limit]:
+            meta = doc.metadata or {}
+            key = str(
+                meta.get("chunk_id")
+                or (
+                    f"{meta.get('kb_id')}:{meta.get('document_id')}:"
+                    f"{meta.get('page')}:{doc.page_content[:80]}"
+                )
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(doc)
+
+    if not merged:
+        return [], vector_hits, bm25_hits, False, fields, hit_counts
+
+    use_rerank = preset.rerank if preset else settings.rerank_enabled
+    top_n = preset.rerank_top_n if preset else settings.rerank_top_n
+    fields = {**fields, "multi_kb": True, "per_kb_limit": per_kb_limit}
+    if use_rerank:
+        reranker = MetadataBoostReranker(model=get_cross_encoder(), top_n=top_n)
+        ranked = await asyncio.to_thread(reranker.compress_documents, merged, question)
+        return list(ranked), vector_hits, bm25_hits, True, fields, hit_counts
+    return merged[:top_n], vector_hits, bm25_hits, False, fields, hit_counts
+
+
 async def prepare_chat(db: AsyncSession, user: User, payload: ChatRequest) -> ChatContext:
     is_admin = user.role == "admin"
     model_config = await get_model_config(db)
@@ -207,12 +307,21 @@ async def prepare_chat(db: AsyncSession, user: User, payload: ChatRequest) -> Ch
             detail="尚未配置大模型密钥，请在项目根 .env 中设置 LLM_API_KEY",
         )
 
-    kb = await _resolve_chat_kb(db, payload.kb_id, user)
+    auto_mode = payload.kb_id is None
+    if auto_mode:
+        visible_kbs = await _resolve_visible_kbs(db, user)
+        if not visible_kbs:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="暂无可访问的知识库")
+        kb = visible_kbs[0]
+    else:
+        kb = await _resolve_chat_kb(db, payload.kb_id, user)
+        visible_kbs = [kb]
+    kb_ids = [item.id for item in visible_kbs]
 
     preset = await _resolve_strategy(db, payload.strategy_id, is_admin)
     scope = RetrievalScope.from_user(user)
     strategy_id = preset.id if preset else None
-    cache_eligible = payload.mode == "fast"
+    cache_eligible = payload.mode == "fast" and not auto_mode
     if cache_eligible and payload.conversation_id is not None:
         existing_messages = await db.scalar(
             select(func.count(Message.id)).where(
@@ -228,11 +337,14 @@ async def prepare_chat(db: AsyncSession, user: User, payload: ChatRequest) -> Ch
         conversation = await db.get(Conversation, payload.conversation_id)
         if conversation is None or conversation.user_id != user.id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="会话不存在")
-        conversation.kb_id = kb.id
+        conversation.kb_id = None if auto_mode else kb.id
     else:
         title = payload.question.strip()[:30] or "新会话"
         conversation = Conversation(
-            user_id=user.id, kb_id=kb.id, app_key=payload.app_key, title=title
+            user_id=user.id,
+            kb_id=None if auto_mode else kb.id,
+            app_key=payload.app_key,
+            title=title,
         )
         db.add(conversation)
         await db.flush()
@@ -281,16 +393,24 @@ async def prepare_chat(db: AsyncSession, user: User, payload: ChatRequest) -> Ch
         )
 
     started = time.perf_counter()
-    bundle = build_retriever(kb.id, preset, scope)
-    try:
-        documents = await bundle.retriever.ainvoke(rewritten_question)
-    except ValueError as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(exc))
+    if auto_mode:
+        documents, vector_hits, bm25_hits, used_rerank, fields, hit_counts = (
+            await _retrieve_multi_kb(visible_kbs, preset, scope, rewritten_question)
+        )
+    else:
+        bundle = build_retriever(kb.id, preset, scope)
+        try:
+            documents = await bundle.retriever.ainvoke(rewritten_question)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, detail=str(exc))
+        vector_hits = len(bundle.vector_tracker.bucket) if bundle.vector_tracker else 0
+        bm25_hits = len(bundle.bm25_tracker.bucket) if bundle.bm25_tracker else 0
+        used_rerank = bundle.used_rerank
+        fields = bundle.fields
+        hit_counts = {kb.id: len(documents)}
     duration_ms = int((time.perf_counter() - started) * 1000)
 
     citations = build_citations(documents)
-    vector_hits = len(bundle.vector_tracker.bucket) if bundle.vector_tracker else 0
-    bm25_hits = len(bundle.bm25_tracker.bucket) if bundle.bm25_tracker else 0
     versions = sorted(
         {
             f"{item.metadata.get('document_id')}:{item.metadata.get('version_label')}"
@@ -300,7 +420,7 @@ async def prepare_chat(db: AsyncSession, user: User, payload: ChatRequest) -> Ch
     )
     detail = {
         "strategy": preset.name if preset else "系统默认",
-        "rerank": bundle.used_rerank,
+        "rerank": used_rerank,
         "vector_hits": vector_hits,
         "bm25_hits": bm25_hits,
         "fused_hits": max(vector_hits, bm25_hits),
@@ -310,8 +430,15 @@ async def prepare_chat(db: AsyncSession, user: User, payload: ChatRequest) -> Ch
         "department_id": scope.department_id,
         "visibility_scope": scope.description,
         "versions": versions,
-        "params": bundle.fields,
-        "cache": {"hit": False, "epoch": kb.index_epoch},
+        "params": fields,
+        "kb_ids": kb_ids,
+        "kb_hit_counts": hit_counts,
+        "auto_scope": auto_mode,
+        "cache": {
+            "hit": False,
+            "epoch": max(item.index_epoch for item in visible_kbs),
+            "multi_kb": auto_mode,
+        },
         "documents": [
             {
                 "index": index,
@@ -320,6 +447,7 @@ async def prepare_chat(db: AsyncSession, user: User, payload: ChatRequest) -> Ch
                 "article_no": item.metadata.get("article_no"),
                 "version_label": item.metadata.get("version_label"),
                 "document_id": item.metadata.get("document_id"),
+                "kb_id": item.metadata.get("kb_id"),
                 "preview": item.page_content.strip()[:160],
             }
             for index, item in enumerate(documents, start=1)
@@ -346,6 +474,10 @@ async def prepare_chat(db: AsyncSession, user: User, payload: ChatRequest) -> Ch
 
 async def prepare_deep_chat(db: AsyncSession, user: User, payload: ChatRequest) -> ChatContext:
     """准备智能问答上下文，检索交给 Agent 循环执行。"""
+    if payload.kb_id is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, detail="智能问答需要先选择知识库"
+        )
     agent_settings = await get_agent_settings(db)
     kb = await _resolve_chat_kb(db, payload.kb_id, user)
     if not deep_allowed(agent_settings, user, kb.id):
