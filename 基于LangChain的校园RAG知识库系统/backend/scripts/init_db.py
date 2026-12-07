@@ -45,14 +45,46 @@ def run_migrations() -> None:
 
 
 async def seed_departments(db) -> None:
+    # 旧版部门迁移：待分配 -> 其他，学生 -> 学工处，避免名称/编码唯一冲突并保留引用
+    legacy_map = {
+        "PENDING": ("其他", "OTHER", 5),
+        "sqxy_stu": ("学工处", "XGC", 2),
+    }
+    for legacy_code, (name, code, sort_order) in legacy_map.items():
+        result = await db.execute(select(Department).where(Department.code == legacy_code))
+        legacy = result.scalar_one_or_none()
+        if legacy is not None:
+            legacy.name = name
+            legacy.code = code
+            legacy.status = "active"
+            legacy.sort_order = sort_order
+
     defaults = [
-        ("教务处", "JWC"),
-        ("待分配", "PENDING"),
+        ("教务处", "JWC", 1),
+        ("学工处", "XGC", 2),
+        ("党委部", "DWB", 3),
+        ("综合类", "ZHL", 4),
+        ("其他", "OTHER", 5),
     ]
-    for name, code in defaults:
-        result = await db.execute(select(Department).where(Department.code == code))
-        if result.scalar_one_or_none() is None:
-            db.add(Department(name=name, code=code, status="active"))
+    for name, code, sort_order in defaults:
+        result = await db.execute(
+            select(Department).where((Department.name == name) | (Department.code == code))
+        )
+        department = result.scalar_one_or_none()
+        if department is None:
+            db.add(
+                Department(
+                    name=name,
+                    code=code,
+                    status="active",
+                    sort_order=sort_order,
+                )
+            )
+        else:
+            department.name = name
+            department.code = code
+            department.status = "active"
+            department.sort_order = sort_order
     await db.commit()
 
 
