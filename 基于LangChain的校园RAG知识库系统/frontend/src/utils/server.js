@@ -60,20 +60,31 @@ function candidateOrigins() {
   return [...new Set(list.filter(Boolean))]
 }
 
-async function probeOrigin(origin) {
+async function probeStatus(origin, path) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT)
   try {
-    const response = await fetch(`${origin}/health`, {
+    const response = await fetch(`${origin}${path}`, {
       signal: controller.signal,
       cache: 'no-store'
     })
-    return response.ok
+    return response.status
   } catch {
-    return false
+    return 0
   } finally {
     clearTimeout(timer)
   }
+}
+
+async function probeOrigin(origin) {
+  // 优先使用轻量存活接口；旧版本后端没有该接口时回退到 /health
+  const live = await probeStatus(origin, '/health/live')
+  if (live >= 200 && live < 300) return true
+  if (live === 404) {
+    const legacy = await probeStatus(origin, '/health')
+    return legacy >= 200 && legacy < 300
+  }
+  return false
 }
 
 export async function resolveApiBase() {
