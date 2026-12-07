@@ -1,0 +1,139 @@
+<template>
+  <transition name="maintenance-slide">
+    <div v-if="visible" class="maintenance-banner" role="alert">
+      <span class="maintenance-dot"></span>
+      <span class="maintenance-text">系统正在维护中，暂时无法使用，请稍后重试</span>
+      <button class="maintenance-retry" type="button" :disabled="checking" @click="checkNow">
+        {{ checking ? '检测中…' : '重试' }}
+      </button>
+    </div>
+  </transition>
+</template>
+
+<script setup>
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import axios from 'axios'
+import { getStoredApiBase, resolveApiBase, toOrigin } from '../utils/server'
+
+const POLL_INTERVAL = 10000
+const RETRY_INTERVAL = 5000
+const HEALTH_TIMEOUT = 5000
+const ENV_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim()
+
+const visible = ref(false)
+const checking = ref(false)
+let timer = null
+let disposed = false
+
+async function currentOrigin() {
+  const stored = getStoredApiBase()
+  if (stored) return toOrigin(stored)
+  if (ENV_BASE) return toOrigin(ENV_BASE)
+  return toOrigin(await resolveApiBase())
+}
+
+async function checkHealth() {
+  checking.value = true
+  try {
+    const origin = await currentOrigin()
+    await axios.get(`${origin}/health`, { timeout: HEALTH_TIMEOUT })
+    visible.value = false
+  } catch (error) {
+    const status = error?.response?.status
+    // 有明确 HTTP 响应且不是服务端错误，说明后端可访问
+    visible.value = Boolean(status && status >= 500) || !status
+  } finally {
+    checking.value = false
+  }
+}
+
+async function loop() {
+  await checkHealth()
+  if (disposed) return
+  timer = setTimeout(loop, visible.value ? RETRY_INTERVAL : POLL_INTERVAL)
+}
+
+async function checkNow() {
+  if (checking.value) return
+  clearTimeout(timer)
+  await loop()
+}
+
+onMounted(loop)
+
+onBeforeUnmount(() => {
+  disposed = true
+  clearTimeout(timer)
+})
+</script>
+
+<style scoped>
+.maintenance-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  background: #fff4e5;
+  border-bottom: 1px solid #f3c98b;
+  color: #8a4b08;
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.maintenance-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e6a23c;
+  animation: maintenance-blink 1.2s ease-in-out infinite;
+}
+
+.maintenance-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.maintenance-retry {
+  flex: none;
+  padding: 3px 10px;
+  border: 1px solid #e6a23c;
+  border-radius: 4px;
+  background: #fff;
+  color: #b88230;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.maintenance-retry:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.maintenance-slide-enter-active,
+.maintenance-slide-leave-active {
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.maintenance-slide-enter-from,
+.maintenance-slide-leave-to {
+  transform: translateY(-100%);
+  opacity: 0;
+}
+
+@keyframes maintenance-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+</style>
