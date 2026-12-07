@@ -101,44 +101,12 @@
         </div>
       </div>
     </div>
-
-    <section class="panel review-panel">
-      <div class="panel-head">
-        <div class="panel-title">
-          文档到期复核
-          <span class="count">共 {{ reviewRows.length }} 条</span>
-        </div>
-        <div class="review-actions">
-          <el-button size="small" @click="sendReviewNotice">发送提醒</el-button>
-          <el-button size="small" @click="loadReviewDue">刷新</el-button>
-        </div>
-      </div>
-      <el-table :data="reviewRows" size="small" max-height="300">
-        <el-table-column prop="title" label="文档" min-width="220" show-overflow-tooltip />
-        <el-table-column prop="kb_name" label="知识库" width="180" show-overflow-tooltip />
-        <el-table-column prop="review_due_date" label="复核日期" width="120" />
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag v-if="row.overdue" type="danger" size="small">已过期</el-tag>
-            <el-tag v-else type="warning" size="small">即将到期</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="230" fixed="right">
-          <template #default="{ row }">
-            <el-button link size="small" @click="review(row, 'confirm')">继续有效</el-button>
-            <el-button link size="small" @click="review(row, 'revise')">发起修订</el-button>
-            <el-button link type="danger" size="small" @click="review(row, 'repeal')">废止</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-      <div v-if="reviewRows.length === 0" class="empty">暂无到期文档</div>
-    </section>
   </div>
 </template>
 
 <script setup>
 import { computed, onActivated, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import {
   ChatDotRound,
   Lightning,
@@ -152,10 +120,7 @@ import { listDepartments } from '../../api/admin'
 import {
   getDashboardSummary,
   getDashboardTrends,
-  getDepartmentComparison,
-  listReviewDue,
-  notifyReviewDue,
-  reviewDocument
+  getDepartmentComparison
 } from '../../api/dashboard'
 
 const auth = useAuthStore()
@@ -164,7 +129,6 @@ const departmentId = ref(null)
 const summary = ref({})
 const trends = ref([])
 const departmentRows = ref([])
-const reviewRows = ref([])
 const departments = ref([])
 
 const DONUT_COLORS = ['#0f9d8f', '#38bdf8', '#6366f1', '#f59e0b', '#ef4444', '#94a3b8']
@@ -368,50 +332,8 @@ async function load() {
     summary.value = summaryData
     trends.value = trendData.items || []
     departmentRows.value = departmentData.items || []
-    await loadReviewDue()
   } catch (error) {
     ElMessage.error(error?.response?.data?.detail || '看板数据加载失败')
-  }
-}
-
-async function loadReviewDue() {
-  try {
-    const data = await listReviewDue(30)
-    reviewRows.value = (data.items || []).slice(0, 100)
-  } catch {
-    reviewRows.value = []
-  }
-}
-
-async function review(row, action) {
-  let note = ''
-  if (action !== 'confirm') {
-    try {
-      const result = await ElMessageBox.prompt(
-        action === 'repeal' ? '请填写废止原因' : '请填写修订说明',
-        action === 'repeal' ? '废止文档' : '发起修订',
-        { inputPlaceholder: '必填', inputValidator: (value) => Boolean(value && value.trim()) }
-      )
-      note = result.value
-    } catch {
-      return
-    }
-  }
-  try {
-    await reviewDocument(row.id, { action, note })
-    ElMessage.success('已更新复核状态')
-    await load()
-  } catch (error) {
-    ElMessage.error(error?.response?.data?.detail || '操作失败')
-  }
-}
-
-async function sendReviewNotice() {
-  try {
-    const data = await notifyReviewDue(30)
-    ElMessage.success(`已为 ${data.notifications} 条提醒发送站内通知`)
-  } catch (error) {
-    ElMessage.error(error?.response?.data?.detail || '提醒发送失败')
   }
 }
 
@@ -432,6 +354,7 @@ onActivated(async () => {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  height: 100%;
 }
 
 .metric-grid {
@@ -495,6 +418,14 @@ onActivated(async () => {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
   gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.dashboard-main > .panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .panel {
@@ -554,7 +485,9 @@ onActivated(async () => {
 
 .chart-svg {
   width: 100%;
-  height: 340px;
+  height: 100%;
+  min-height: 340px;
+  flex: 1;
   display: block;
 }
 
@@ -570,6 +503,7 @@ onActivated(async () => {
   justify-content: center;
   gap: 14px;
   min-height: 320px;
+  flex: 1;
 }
 
 .donut {
@@ -670,21 +604,6 @@ onActivated(async () => {
   font-weight: 600;
   color: #1f2937;
   line-height: 1.1;
-}
-
-.review-panel {
-  padding-bottom: 8px;
-}
-
-.count {
-  font-size: 12px;
-  font-weight: 400;
-  color: #9ca3af;
-}
-
-.review-actions {
-  display: flex;
-  gap: 8px;
 }
 
 .empty {
