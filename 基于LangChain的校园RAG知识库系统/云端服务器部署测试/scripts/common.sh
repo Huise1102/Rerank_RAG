@@ -13,6 +13,7 @@ PROJECT_DIR="${PROJECT_DIR:-$REPO_DIR}"
 RAG_HOME="${RAG_HOME:-/root/autodl-tmp}"
 PYTHON_BIN="${PYTHON_BIN:-python}"
 VENV_DIR="${VENV_DIR:-$RAG_HOME/rag-venv}"
+BACKEND_VENV_DIR="${BACKEND_VENV_DIR:-$RAG_HOME/backend-venv}"
 MODEL_DIR="${MODEL_DIR:-$RAG_HOME/models}"
 DATA_BUNDLE="${DATA_BUNDLE:-$SCRIPT_DIR/../数据包/rag-autodl-data.zip}"
 
