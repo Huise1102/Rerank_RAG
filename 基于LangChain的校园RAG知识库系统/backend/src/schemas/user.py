@@ -21,6 +21,9 @@ class UserOut(BaseModel):
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=72)
+    agreement_version: str | None = Field(default=None, max_length=40)
+    agreed: bool = False
+    client: str = Field(default="user", pattern="^(admin|user|mobile)$")
 
 
 class LoginResponse(BaseModel):
