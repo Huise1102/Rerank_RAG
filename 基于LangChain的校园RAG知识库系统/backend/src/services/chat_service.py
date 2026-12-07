@@ -26,8 +26,10 @@ from src.db.session import async_session_factory
 from src.generation.chain import (
     DISCLAIMER,
     REFUSAL,
+    append_sources_block,
     build_chain,
     build_citations,
+    build_sources_block,
     format_context,
 )
 from src.generation.llm import active_model_name, build_chat_model, llm_available
@@ -182,14 +184,15 @@ async def _resolve_chat_kb(db: AsyncSession, kb_id: int, user: User) -> Knowledg
     kb = await db.get(KnowledgeBase, kb_id)
     if kb is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="知识库不存在或未发布")
-    department = await db.get(Department, kb.department_id) if kb.department_id else None
+    user_department = await db.get(Department, user.department_id) if user.department_id else None
     if not can_access_kb(
         user.role,
         user.department_id,
         kb.visibility,
         kb.department_id,
+        kb.department_ids,
         kb.status,
-        department.status if department else None,
+        user_department.status if user_department else None,
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="知识库不存在或未发布")
     return kb
@@ -500,7 +503,7 @@ async def stream_answer(context: ChatContext, user: User) -> AsyncIterator[str]:
     yield _sse("citations", {"citations": context.citations})
 
     if context.cached_answer is not None:
-        answer = context.cached_answer
+        answer = append_sources_block(context.cached_answer, context.citations)
         for index in range(0, len(answer), 48):
             yield _sse("delta", {"content": answer[index : index + 48]})
             await asyncio.sleep(0.02)
@@ -565,6 +568,12 @@ async def stream_answer(context: ChatContext, user: User) -> AsyncIterator[str]:
     refused = visible.startswith(REFUSAL)
     if refused and context.citations:
         yield _sse("citations", {"citations": []})
+    if not refused and context.citations:
+        block = build_sources_block(context.citations, visible)
+        if block:
+            yield _sse("delta", {"content": block})
+            answer = f"{answer.rstrip()}{block}"
+            visible = f"{visible.rstrip()}{block}"
     message_id = await _persist_answer(context, user.id, answer, failure)
     if (
         context.cache_eligible
