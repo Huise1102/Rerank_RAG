@@ -26,6 +26,7 @@
         <el-menu-item v-if="auth.isAdmin" index="/users">用户权限</el-menu-item>
         <el-menu-item v-if="auth.isAdmin" index="/departments">部门管理</el-menu-item>
         <el-menu-item v-if="auth.isAdmin" index="/frontend-components">前端组件</el-menu-item>
+        <el-menu-item v-if="auth.isAdmin" index="/agreement">用户协议</el-menu-item>
         <el-menu-item v-if="auth.isAdmin" index="/logs">系统日志</el-menu-item>
       </el-menu>
       <div class="aside-footer">
