@@ -423,8 +423,15 @@ async function load() {
     }
     blobData.value = blob
     const filename = String(props.citation.filename || '')
-    const isPdf =
+    let isPdf =
       String(blob.type || '').toLowerCase().includes('pdf') || /\.pdf$/i.test(filename)
+    if (!isPdf) {
+      try {
+        isPdf = (await blob.slice(0, 5).text()).startsWith('%PDF-')
+      } catch {
+        isPdf = false
+      }
+    }
     if (isPdf) {
       blobUrl.value = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }))
       kind.value = 'pdf'
