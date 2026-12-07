@@ -567,6 +567,27 @@ body,
   height: calc(100% - 56px);
   overflow: hidden;
   padding: 12px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+.admin-main > .page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-main > .page > .panel:last-child {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-main > .page > .panel:last-child > .el-pagination {
+  margin-top: auto;
 }
 
 .user-shell {
