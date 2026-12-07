@@ -10,6 +10,7 @@ from src.api.routes import (
     admin_review,
     admin_settings,
     admin_users,
+    agreements,
     auth,
     auth_wecom,
     chat,
@@ -26,6 +27,7 @@ from src.api.routes import (
 api_router = APIRouter()
 api_router.include_router(auth.router)
 api_router.include_router(auth_wecom.router)
+api_router.include_router(agreements.router)
 api_router.include_router(chat.router)
 api_router.include_router(knowledge.router)
 api_router.include_router(departments.router)
