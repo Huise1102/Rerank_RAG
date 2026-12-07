@@ -53,26 +53,43 @@ def test_department_kb_requires_department():
 
 
 def test_student_only_public_kb():
-    assert can_access_kb("student", 3, "public", None, "published", None)
-    assert not can_access_kb("student", 3, "department", 3, "published", "active")
+    assert can_access_kb("student", 3, "public", None, None, "published", None)
+    assert not can_access_kb("student", 3, "department", 3, None, "published", "active")
 
 
 def test_staff_own_department_kb():
-    assert can_access_kb("staff", 3, "department", 3, "published", "active")
-    assert not can_access_kb("staff", 3, "department", 4, "published", "active")
+    assert can_access_kb("staff", 3, "department", 3, None, "published", "active")
+    assert not can_access_kb("staff", 3, "department", 4, None, "published", "active")
 
 
 def test_staff_blocked_when_department_disabled():
-    assert not can_access_kb("staff", 3, "department", 3, "published", "disabled")
+    assert not can_access_kb("staff", 3, "department", 3, None, "published", "disabled")
 
 
 def test_admin_can_access_any_department_kb():
-    assert can_access_kb("admin", 3, "department", 4, "published", "active")
+    assert can_access_kb("admin", 3, "department", 4, None, "published", "active")
 
 
 def test_unpublished_kb_not_answerable():
-    assert not can_access_kb("admin", 3, "public", None, "disabled", None)
-    assert not can_access_kb("admin", 3, "public", None, "unpublished", None)
+    assert not can_access_kb("admin", 3, "public", None, None, "disabled", None)
+    assert not can_access_kb("admin", 3, "public", None, None, "unpublished", None)
+
+
+def test_multi_department_kb_scope():
+    assert can_access_kb("staff", 3, "departments", None, [3, 4], "published", "active")
+    assert not can_access_kb("staff", 3, "departments", None, [4], "published", "active")
+    assert not can_access_kb("student", 3, "departments", None, [3], "published", "active")
+    assert can_access_kb("admin", 3, "departments", None, [4], "published", "active")
+
+
+def test_multi_department_validation():
+    validate_kb_visibility("admin", "departments", None, None, [3, 4])
+    with pytest.raises(HTTPException) as exc:
+        validate_kb_visibility("dept_admin", "departments", None, 3, [3])
+    assert exc.value.status_code == 403
+    with pytest.raises(HTTPException) as exc:
+        validate_kb_visibility("admin", "departments", None, None, [])
+    assert exc.value.status_code == 422
 
 
 def test_manage_scope():
