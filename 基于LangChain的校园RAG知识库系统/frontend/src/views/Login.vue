@@ -37,17 +37,6 @@
         <span>服务器：{{ serverLabel }}</span>
         <el-button link type="primary" size="small" @click="openServerDialog">修改</el-button>
       </div>
-      <template v-if="wecomEnabled">
-        <el-divider>或</el-divider>
-        <el-button
-          class="wecom-button"
-          style="width: 100%"
-          :loading="wecomLoading"
-          @click="loginWithWecom"
-        >
-          企业微信登录
-        </el-button>
-      </template>
       <template v-if="showQrEntry">
         <el-divider>手机访问</el-divider>
         <div class="mobile-entry">
@@ -123,14 +112,11 @@ import { ElMessage } from 'element-plus'
 import QRCode from 'qrcode'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import {
-  login,
-  changePassword as changePasswordApi,
-  getWecomStatus,
-  getWecomAuthorizeUrl
-} from '../api/auth'
+import { login, changePassword as changePasswordApi } from '../api/auth'
 import { getCurrentAgreement } from '../api/agreements'
 import { useAuthStore } from '../stores/auth'
+import { clearCurrentUserCache } from '../utils/appCache'
+import { warmup } from '../utils/prefetch'
 import {
   getServerLabel,
   getStoredApiBase,
@@ -152,8 +138,6 @@ const errorMessage = ref('')
 const passwordDialog = ref(false)
 const changing = ref(false)
 const passwordForm = reactive({ newPassword: '', confirm: '' })
-const wecomEnabled = ref(false)
-const wecomLoading = ref(false)
 const serverDialog = ref(false)
 const serverSaving = ref(false)
 const serverInput = ref('')
@@ -168,7 +152,7 @@ const isLoopbackHost = ['localhost', '127.0.0.1'].includes(window.location.hostn
 const mobileUrl = showQrEntry ? resolveMobileUrl() : ''
 const qrHint = isLoopbackHost
   ? '本机地址生成的二维码仅本机可用，手机请改用局域网地址或配置 VITE_MOBILE_URL'
-  : '扫码进入移动端，企业微信内可直接打开'
+  : '扫码进入移动端'
 const qrDataUrl = ref('')
 
 function resolveMobileUrl() {
@@ -196,15 +180,6 @@ onMounted(async () => {
       .catch(() => {
         qrDataUrl.value = ''
       })
-  }
-  if (adminMode) {
-    return
-  }
-  try {
-    const data = await getWecomStatus()
-    wecomEnabled.value = Boolean(data.enabled)
-  } catch {
-    wecomEnabled.value = false
   }
 })
 
@@ -240,6 +215,7 @@ async function submit() {
     }
     localStorage.setItem('agreement_version', agreement.value.version)
     auth.setAuth(data.access_token, data.user)
+    warmup()
     if (data.user.must_change_password) {
       passwordDialog.value = true
       return
@@ -267,19 +243,6 @@ async function submit() {
     }
   } finally {
     loading.value = false
-  }
-}
-
-async function loginWithWecom() {
-  errorMessage.value = ''
-  wecomLoading.value = true
-  try {
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/chat'
-    const data = await getWecomAuthorizeUrl(redirect)
-    window.location.href = data.authorize_url
-  } catch {
-    errorMessage.value = '企业微信登录暂不可用，请稍后重试'
-    wecomLoading.value = false
   }
 }
 
@@ -349,6 +312,7 @@ async function saveServer() {
   serverSaving.value = true
   try {
     const apiBase = await saveServerOverride(serverInput.value)
+    clearCurrentUserCache()
     serverLabel.value = apiBase.replace(/\/api\/v1$/, '')
     serverDialog.value = false
     ElMessage.success('服务器地址已保存')
