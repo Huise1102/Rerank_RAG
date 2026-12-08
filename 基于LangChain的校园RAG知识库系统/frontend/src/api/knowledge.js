@@ -1,20 +1,20 @@
-import request from './request'
+import request, { dedupeGet } from './request'
 
 export function adminKbList() {
   return request.get('/kb')
 }
 
 // 用户端：当前账号可查看的已发布知识库
-export function listVisibleKbs() {
-  return request.get('/knowledge-bases')
+export function listVisibleKbs(config = {}) {
+  return dedupeGet('/knowledge-bases', config)
 }
 
-export function getVisibleKb(id) {
-  return request.get(`/knowledge-bases/${id}`)
+export function getVisibleKb(id, config = {}) {
+  return dedupeGet(`/knowledge-bases/${id}`, config)
 }
 
-export function listVisibleKbDocuments(id) {
-  return request.get(`/knowledge-bases/${id}/documents`)
+export function listVisibleKbDocuments(id, config = {}) {
+  return dedupeGet(`/knowledge-bases/${id}/documents`, config)
 }
 
 export function previewVisibleDocument(id) {
