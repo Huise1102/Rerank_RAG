@@ -1,5 +1,9 @@
 import { defineStore } from 'pinia'
 import { getRuntimeFrontendComponents } from '../api/frontendComponents'
+import { getCached, queueCached } from '../utils/appCache'
+
+const CACHE_NAME = 'components'
+const CACHE_TTL = 10 * 60 * 1000
 
 const MODE =
   import.meta.env.VITE_APP_MODE === 'mobile'
@@ -20,44 +24,61 @@ const FALLBACK = {
   agent_switch: true
 }
 
-export const useFrontendComponentsStore = defineStore('frontendComponents', {
-  state: () => ({
+let loadingPromise = null
+
+function initialState() {
+  const cached = getCached(CACHE_NAME)
+  const cachedItems = cached?.data?.items
+  return {
     mode: MODE,
-    items: { ...FALLBACK },
-    loaded: false,
+    items: cachedItems ? { ...FALLBACK, ...cachedItems } : { ...FALLBACK },
+    loaded: Boolean(cachedItems),
+    loadedAt: cached?.t || 0,
     loading: false,
     error: ''
-  }),
+  }
+}
+
+export const useFrontendComponentsStore = defineStore('frontendComponents', {
+  state: () => initialState(),
   getters: {
     isVisible: (state) => (key) => state.items[key] !== false
   },
   actions: {
     async ensureLoaded(force = false) {
-      if (this.loading) {
-        return
+      if (loadingPromise) {
+        return loadingPromise
       }
-      if (this.loaded && !force) {
+      if (!force && this.loaded && Date.now() - this.loadedAt < CACHE_TTL) {
         return
       }
       this.loading = true
-      try {
-        const data = await getRuntimeFrontendComponents(this.mode)
-        this.items = { ...FALLBACK, ...(data?.items || {}) }
-        this.loaded = true
-        this.error = ''
-      } catch (error) {
-        if (!this.loaded) {
-          this.items = { ...FALLBACK }
-        }
-        this.error = '前端组件配置加载失败，已按默认展示'
-      } finally {
-        this.loading = false
-      }
+      loadingPromise = getRuntimeFrontendComponents(this.mode, { silent: true })
+        .then((data) => {
+          this.items = { ...FALLBACK, ...(data?.items || {}) }
+          this.loaded = true
+          this.loadedAt = Date.now()
+          this.error = ''
+          queueCached(CACHE_NAME, { items: data?.items || {} }, CACHE_TTL)
+        })
+        .catch(() => {
+          if (!this.loaded) {
+            this.items = { ...FALLBACK }
+          }
+          this.error = '前端组件配置加载失败，已按默认展示'
+        })
+        .finally(() => {
+          this.loading = false
+          loadingPromise = null
+        })
+      return loadingPromise
     },
     applyRuntimeItems(items) {
       this.items = { ...FALLBACK, ...(items || {}) }
       this.loaded = true
+      this.loadedAt = Date.now()
       this.error = ''
+      queueCached(CACHE_NAME, { items: items || {} }, CACHE_TTL)
     }
   }
 })
