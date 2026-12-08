@@ -92,7 +92,15 @@
           <p class="empty-title">你好，我是校问</p>
           <p class="muted">校内制度、办事流程，都可以问我，回答会标注出处</p>
         </div>
-        <div v-for="(message, index) in messages" :key="index" class="message" :class="message.role">
+        <button v-if="hasEarlier" class="load-earlier" type="button" @click="loadEarlier">
+          加载更早的消息
+        </button>
+        <div
+          v-for="{ message, index } in visibleMessages"
+          :key="message.uid || message.id || index"
+          class="message"
+          :class="message.role"
+        >
           <div v-if="message.role === 'assistant'" class="message-role">
             <span>回答</span>
             <el-tag v-if="message.mode === 'deep'" size="small" type="warning">智能问答</el-tag>
@@ -104,6 +112,7 @@
               <AnswerContent
                 :content="message.content"
                 :citations="message.citations || []"
+                :pre-rendered="message.html"
                 @cite="(indices) => focusCitation(index, indices)"
               />
               <span v-if="message.streaming" class="streaming-cursor">▋</span>
@@ -119,11 +128,11 @@
               class="citation-list"
             >
               <div
-                v-for="cite in message.citations"
+                v-for="(cite, citeIndex) in message.citations"
                 :id="`cite-${index}-${cite.index}`"
                 :key="cite.index"
                 class="citation-card citation-clickable"
-                @click="handleCitationClick(cite)"
+                @click="handleCitationClick(cite, message.citations, citeIndex)"
               >
                 <div class="citation-head">
                   <span class="citation-index">[{{ cite.index }}]</span>
@@ -325,9 +334,13 @@
     </aside>
 
     <CitationSourceDialog
+      v-if="citationSourceVisible"
       v-model="citationSourceVisible"
       :citation="citationSource"
+      :citations="citationSourceList"
+      :citation-index="citationSourceIndex"
       :mobile="isMobile"
+      @update:citation-index="navigateCitation"
     />
 
     <el-drawer
@@ -368,6 +381,7 @@
     </el-drawer>
 
     <FeedbackDialog
+      v-if="feedbackVisible"
       v-model="feedbackVisible"
       :message-id="feedbackTarget?.id || null"
       :conversation-id="activeId"
@@ -378,7 +392,18 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onActivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onActivated,
+  onMounted,
+  onUnmounted,
+  reactive,
+  ref,
+  shallowRef,
+  watch
+} from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Filter } from '@element-plus/icons-vue'
@@ -404,13 +429,18 @@ import {
   transcribeAudio
 } from '../api/chat'
 import AnswerContent from '../components/AnswerContent.vue'
-import CitationSourceDialog from '../components/CitationSourceDialog.vue'
-import DecisionTrace from '../components/DecisionTrace.vue'
-import FeedbackDialog from '../components/FeedbackDialog.vue'
 import { submitTransfer } from '../api/feedback'
-import { resolveApiBase, resetApiBase } from '../utils/server'
+import { getApiBaseSync, getStoredApiBase, resetApiBase } from '../utils/server'
 import { loadToken } from '../utils/authStorage'
+import { getCached, queueCached, removeCached } from '../utils/appCache'
+import { peekAnswerHtml, renderAnswerHtml } from '../utils/answerHtml'
 import { useFrontendComponentsStore } from '../stores/frontendComponents'
+
+const CitationSourceDialog = defineAsyncComponent(
+  () => import('../components/CitationSourceDialog.vue')
+)
+const DecisionTrace = defineAsyncComponent(() => import('../components/DecisionTrace.vue'))
+const FeedbackDialog = defineAsyncComponent(() => import('../components/FeedbackDialog.vue'))
 
 const adminMode = import.meta.env.VITE_APP_MODE === 'admin'
 const appKey = adminMode ? 'admin' : 'user'
@@ -418,7 +448,7 @@ const componentSettings = useFrontendComponentsStore()
 let componentRefreshTimer = null
 
 function refreshComponentSettings() {
-  componentSettings.ensureLoaded(true)
+  componentSettings.ensureLoaded(false).catch(() => {})
 }
 
 function handleVisibilityChange() {
@@ -430,10 +460,10 @@ const route = useRoute()
 const router = useRouter()
 const disclaimerText = '本回答由系统根据知识库自动生成，仅供参考，具体以正式文件为准。'
 
-const conversations = ref([])
+const conversations = shallowRef([])
 const messages = ref([])
-const kbList = ref([])
-const strategies = ref([])
+const kbList = shallowRef([])
+const strategies = shallowRef([])
 const kbId = ref(null)
 const strategyId = ref(null)
 const activeId = ref(null)
@@ -452,6 +482,8 @@ const filterDrawer = ref(false)
 const isMobile = ref(false)
 const citationSourceVisible = ref(false)
 const citationSource = ref(null)
+const citationSourceList = ref([])
+const citationSourceIndex = ref(0)
 const abortController = ref(null)
 const deepMode = ref(false)
 const deepAvailable = ref(false)
@@ -465,6 +497,111 @@ let recordChunks = []
 let recordTimer = null
 let voiceDisposed = false
 const MAX_RECORD_MS = 60000
+
+const CACHE_CONVERSATIONS = 'chat:conversations'
+const CACHE_ACTIVE_ID = 'chat:active-id'
+const CACHE_KBS = 'chat:kbs'
+const CACHE_STRATEGIES = 'chat:strategies'
+const CACHE_KB_ID = 'chat:kb-id'
+const CACHE_CAPABILITIES = 'chat:capabilities'
+const TTL_CONVERSATIONS = 60 * 1000
+const TTL_KBS = 5 * 60 * 1000
+const TTL_STRATEGIES = 30 * 60 * 1000
+const TTL_CAPABILITIES = 10 * 60 * 1000
+const TTL_DEEP_KB = 24 * 60 * 60 * 1000
+const MESSAGE_LIMIT = 30
+const VISIBLE_PAGE = 20
+
+if (typeof performance !== 'undefined') {
+  performance.mark('chat:setup-start')
+}
+
+const cachedConversations = getCached(CACHE_CONVERSATIONS)
+if (Array.isArray(cachedConversations?.data)) {
+  conversations.value = cachedConversations.data
+}
+const cachedKbs = getCached(CACHE_KBS)
+if (Array.isArray(cachedKbs?.data)) {
+  kbList.value = cachedKbs.data
+}
+const cachedStrategies = getCached(CACHE_STRATEGIES)
+if (Array.isArray(cachedStrategies?.data)) {
+  strategies.value = cachedStrategies.data
+}
+const cachedKbId = getCached(CACHE_KB_ID)
+if (cachedKbId?.data !== undefined) {
+  kbId.value = cachedKbId.data
+}
+const cachedCapabilities = getCached(CACHE_CAPABILITIES)
+if (cachedCapabilities?.data) {
+  deepAvailable.value = Boolean(cachedCapabilities.data.deepAvailable)
+  deepKbId.value = cachedCapabilities.data.deepKbId || null
+}
+const cachedActiveId = getCached(CACHE_ACTIVE_ID)
+if (cachedActiveId?.data !== undefined) {
+  activeId.value = cachedActiveId.data
+}
+if (activeId.value) {
+  const cachedMessages = getCached(`chat:messages:${activeId.value}`)
+  if (Array.isArray(cachedMessages?.data)) {
+    messages.value = cachedMessages.data.map(normalizeCachedMessage)
+  }
+}
+if (!strategyId.value) {
+  const preferred = strategies.value.find((item) => item.is_default) || strategies.value[0]
+  if (preferred) {
+    strategyId.value = preferred.id
+  }
+}
+
+const visibleCount = ref(VISIBLE_PAGE)
+const visibleMessages = computed(() => {
+  const total = messages.value.length
+  const start = Math.max(0, total - visibleCount.value)
+  return messages.value.slice(start).map((message, offset) => ({
+    message,
+    index: start + offset
+  }))
+})
+const hasEarlier = computed(() => messages.value.length > visibleCount.value)
+
+function normalizeCachedMessage(item, index) {
+  return {
+    id: item.id ?? null,
+    uid: item.uid || item.id || `cache-${index}`,
+    role: item.role,
+    content: item.content || '',
+    citations: item.citations || [],
+    trace: item.agent_trace || item.trace || [],
+    showCitations: false,
+    strategy:
+      item.strategy ||
+      (item.strategy_id
+        ? strategies.value.find((preset) => preset.id === item.strategy_id)?.name
+        : '') ||
+      '',
+    disclaimer: item.disclaimer || '',
+    transfer_required: Boolean(item.transfer_required),
+    mode: item.mode || 'fast',
+    cached: Boolean(item.cached),
+    rounds: item.rounds || 0,
+    html: item.html || peekAnswerHtml(item.content || '', item.citations || [])
+  }
+}
+
+function loadEarlier() {
+  const element = messageListRef.value
+  const before = element ? element.scrollHeight - element.scrollTop : 0
+  visibleCount.value += VISIBLE_PAGE
+  nextTick(() => {
+    if (!element) return
+    element.scrollTop = element.scrollHeight - before
+  })
+}
+
+function resetVisibleCount() {
+  visibleCount.value = Math.min(VISIBLE_PAGE, messages.value.length || VISIBLE_PAGE)
+}
 
 const currentStrategy = computed(() => strategies.value.find((item) => item.id === strategyId.value))
 const activeTitle = computed(
@@ -484,9 +621,11 @@ function focusCitation(messageIndex, indices) {
     return
   }
   if (!componentSettings.isVisible('citation_trace')) {
-    const cite = (message.citations || []).find((item) => item.index === indices[0])
+    const list = message.citations || []
+    const citeIndex = list.findIndex((item) => item.index === indices[0])
+    const cite = citeIndex >= 0 ? list[citeIndex] : null
     if (cite) {
-      handleCitationClick(cite)
+      handleCitationClick(cite, list, citeIndex)
     }
     return
   }
@@ -523,9 +662,32 @@ function scrollToBottom(force = false) {
   })
 }
 
-function handleCitationClick(cite) {
-  citationSource.value = cite
+function handleCitationClick(cite, list = null, index = -1) {
+  const sourceList = Array.isArray(list) && list.length ? list : [cite]
+  let sourceIndex = index
+  if (
+    sourceIndex < 0 ||
+    sourceIndex >= sourceList.length ||
+    sourceList[sourceIndex] !== cite
+  ) {
+    sourceIndex = sourceList.findIndex(
+      (item) => item === cite || (item.index && item.index === cite?.index)
+    )
+  }
+  citationSourceList.value = sourceList
+  citationSourceIndex.value = Math.max(0, sourceIndex)
+  citationSource.value = sourceList[citationSourceIndex.value] || cite
   citationSourceVisible.value = true
+}
+
+function navigateCitation(index) {
+  const list = citationSourceList.value
+  if (!list.length) {
+    return
+  }
+  const next = Math.max(0, Math.min(list.length - 1, Number(index)))
+  citationSourceIndex.value = next
+  citationSource.value = list[next]
 }
 
 function stopGeneration() {
@@ -541,55 +703,90 @@ function updateViewport() {
   }
 }
 
-async function capabilityFor(kbIdValue) {
-  const data = await getChatCapabilities(kbIdValue)
-  return Boolean(data.deep_enabled)
+let capabilityPromise = null
+let lastCapabilityKey = ''
+let lastCapabilityAt = 0
+let allowCapabilityWatch = false
+
+function persistCapabilities() {
+  queueCached(
+    CACHE_CAPABILITIES,
+    { deepAvailable: deepAvailable.value, deepKbId: deepKbId.value },
+    deepAvailable.value ? TTL_DEEP_KB : TTL_CAPABILITIES
+  )
 }
 
-async function refreshCapabilities() {
-  if (kbId.value) {
-    try {
-      deepAvailable.value = await capabilityFor(kbId.value)
-    } catch {
-      deepAvailable.value = false
-    }
-    deepKbId.value = deepAvailable.value ? kbId.value : null
-    if (!deepAvailable.value) {
-      deepMode.value = false
-    }
+async function refreshCapabilities({ silent = true } = {}) {
+  if (capabilityPromise) {
+    return capabilityPromise
+  }
+  const targetKbId = kbId.value
+  let candidates = []
+  if (targetKbId) {
+    candidates = [targetKbId]
+  } else if (deepKbId.value) {
+    candidates = [deepKbId.value]
+  } else {
+    candidates = kbList.value.slice(0, 2).map((item) => item.id)
+  }
+  if (!candidates.length) {
     return
   }
+  const capabilityKey = `${targetKbId || ''}|${deepKbId.value || ''}|${candidates.join(',')}`
+  if (
+    lastCapabilityKey === capabilityKey &&
+    Date.now() - lastCapabilityAt < TTL_CAPABILITIES
+  ) {
+    return
+  }
+  capabilityPromise = (async () => {
+    let foundId = null
+    for (const id of candidates) {
+      try {
+        const data = await getChatCapabilities(id, { silent })
+        if (data.deep_enabled) {
+          foundId = id
+          break
+        }
+      } catch {
+        // 单个知识库检测失败不影响其它候选
+      }
+    }
+    if (foundId) {
+      deepKbId.value = foundId
+      deepAvailable.value = true
+    } else if (targetKbId) {
+      deepKbId.value = null
+      deepAvailable.value = false
+      deepMode.value = false
+    }
+    persistCapabilities()
+  })().finally(() => {
+    lastCapabilityKey = capabilityKey
+    lastCapabilityAt = Date.now()
+    capabilityPromise = null
+  })
+  return capabilityPromise
+}
 
-  // 问答设置关闭时自动检索全部知识库，智能问答需要一个可用知识库
-  if (deepKbId.value) {
-    try {
-      if (await capabilityFor(deepKbId.value)) {
-        deepAvailable.value = true
-        return
-      }
-    } catch {
-      // 继续扫描其它知识库
-    }
-    deepKbId.value = null
+function scheduleCapabilities() {
+  const run = () => {
+    refreshCapabilities({ silent: true }).catch(() => {})
   }
-  for (const kb of kbList.value) {
-    try {
-      if (await capabilityFor(kb.id)) {
-        deepKbId.value = kb.id
-        deepAvailable.value = true
-        return
-      }
-    } catch {
-      // 忽略单个知识库的检测失败
-    }
+  if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+    window.requestIdleCallback(run, { timeout: 1500 })
+    return
   }
-  deepAvailable.value = false
-  deepMode.value = false
+  setTimeout(run, 0)
 }
 
 watch(kbId, () => {
+  queueCached(CACHE_KB_ID, kbId.value, TTL_DEEP_KB)
+  if (!allowCapabilityWatch) {
+    return
+  }
   deepMode.value = false
-  refreshCapabilities()
+  scheduleCapabilities()
 })
 
 watch(
@@ -656,52 +853,180 @@ function agentStatusText(step) {
   return '正在回退快速问答'
 }
 
-async function loadBaseData() {
-  const [kbs, strategyList] = await Promise.all([
-    listKnowledgeBases(adminMode ? 'admin' : 'user'),
-    listStrategies()
-  ])
-  kbList.value = kbs
-  strategies.value = strategyList
-  const preferred = strategyList.find((item) => item.is_default) || strategyList[0]
-  if (preferred && !strategyId.value) {
-    strategyId.value = preferred.id
+function applyKbs(list) {
+  kbList.value = Array.isArray(list) ? list : []
+  queueCached(CACHE_KBS, kbList.value, TTL_KBS)
+}
+
+function applyStrategies(list) {
+  strategies.value = Array.isArray(list) ? list : []
+  queueCached(CACHE_STRATEGIES, strategies.value, TTL_STRATEGIES)
+  const preferred = strategies.value.find((item) => item.is_default) || strategies.value[0]
+  if (!strategyId.value || !strategies.value.some((item) => item.id === strategyId.value)) {
+    strategyId.value = preferred ? preferred.id : null
   }
-  await refreshCapabilities()
 }
 
-async function loadConversations() {
-  conversations.value = await listConversations(appKey)
+async function loadBaseData({ silent = true } = {}) {
+  const [kbs, strategyList] = await Promise.all([
+    listKnowledgeBases(adminMode ? 'admin' : 'user', { silent }),
+    listStrategies({ silent })
+  ])
+  applyKbs(kbs)
+  applyStrategies(strategyList)
 }
 
-async function openConversation(id) {
-  activeId.value = id
-  mobilePanelOpen.value = false
-  detail.value = null
-  detailVisible.value = false
-  const data = await listMessages(id)
-  messages.value = data.messages.map((item) => ({
+async function loadConversations({ silent = true } = {}) {
+  const list = await listConversations(appKey, { silent })
+  conversations.value = Array.isArray(list) ? list : []
+  queueCached(CACHE_CONVERSATIONS, conversations.value, TTL_CONVERSATIONS)
+}
+
+function normalizeServerMessage(item) {
+  return normalizeCachedMessage({
     id: item.id,
+    uid: item.id,
     role: item.role,
     content: item.content,
     citations: item.citations || [],
-    trace: item.agent_trace || [],
-    showCitations: false,
-    strategy: item.role === 'assistant' ? strategies.value.find((preset) => preset.id === item.strategy_id)?.name : ''
-  }))
+    agent_trace: item.agent_trace || [],
+    strategy_id: item.strategy_id,
+    disclaimer: item.disclaimer,
+    transfer_required: item.transfer_required,
+    mode: item.mode,
+    cached: item.cached,
+    rounds: item.rounds
+  })
+}
+
+function serializeMessages() {
+  return messages.value
+    .filter((message) => !message.streaming && message.content)
+    .slice(-MESSAGE_LIMIT)
+    .map((message) => ({
+      id: message.id ?? null,
+      uid: message.uid || message.id || null,
+      role: message.role,
+      content: message.content,
+      citations: message.citations || [],
+      agent_trace: message.trace || [],
+      strategy_id: message.strategy_id || null,
+      strategy: message.strategy || '',
+      disclaimer: message.disclaimer || '',
+      transfer_required: Boolean(message.transfer_required),
+      mode: message.mode || 'fast',
+      cached: Boolean(message.cached),
+      rounds: message.rounds || 0,
+      html: message.html || ''
+    }))
+}
+
+let messageCacheTimer = null
+
+function scheduleCacheMessages(conversationId = activeId.value) {
+  if (!conversationId) return
+  clearTimeout(messageCacheTimer)
+  messageCacheTimer = setTimeout(() => {
+    queueCached(`chat:messages:${conversationId}`, serializeMessages(), 60 * 1000)
+  }, 250)
+}
+
+function prepareCachedHtml() {
+  if (typeof window === 'undefined') return
+  const run = () => {
+    let changed = false
+    for (const message of messages.value.slice(-MESSAGE_LIMIT)) {
+      if (message.role === 'assistant' && !message.html && message.content && !message.streaming) {
+        message.html = renderAnswerHtml(message.content, message.citations || [])
+        changed = true
+      }
+    }
+    if (changed) {
+      scheduleCacheMessages()
+    }
+  }
+  if ('requestIdleCallback' in window) {
+    window.requestIdleCallback(run, { timeout: 1200 })
+    return
+  }
+  setTimeout(run, 0)
+}
+
+async function openConversation(id, { useCache = true, silent = true } = {}) {
+  activeId.value = id
+  queueCached(CACHE_ACTIVE_ID, id, TTL_DEEP_KB)
+  mobilePanelOpen.value = false
+  detail.value = null
+  detailVisible.value = false
+  const conversation = conversations.value.find((item) => item.id === id)
   if (componentSettings.isVisible('qa_settings')) {
-    kbId.value = data.conversation.kb_id || null
+    const nextKb = conversation?.kb_id || null
+    if (nextKb !== kbId.value) {
+      kbId.value = nextKb
+    }
   } else {
     kbId.value = null
   }
-  await refreshCapabilities()
-  stickToBottom.value = true
-  scrollToBottom(true)
+  const cachedMessages = useCache ? getCached(`chat:messages:${id}`) : null
+  if (Array.isArray(cachedMessages?.data)) {
+    messages.value = cachedMessages.data.map(normalizeCachedMessage)
+    resetVisibleCount()
+    stickToBottom.value = true
+    scrollToBottom(true)
+  } else {
+    messages.value = []
+    resetVisibleCount()
+  }
+  try {
+    const data = await listMessages(id, { silent })
+    if (activeId.value !== id || sending.value) {
+      return
+    }
+    messages.value = Array.isArray(data.messages) ? data.messages.map(normalizeServerMessage) : []
+    resetVisibleCount()
+    if (componentSettings.isVisible('qa_settings')) {
+      kbId.value = data.conversation?.kb_id || null
+    }
+    prepareCachedHtml()
+    scheduleCacheMessages(id)
+    scheduleCapabilities()
+    stickToBottom.value = true
+    scrollToBottom(true)
+  } catch {
+    if (!Array.isArray(cachedMessages?.data)) {
+      messages.value = []
+    }
+  }
+}
+
+async function refreshActiveMessages() {
+  const id = activeId.value
+  if (!id || sending.value) return
+  try {
+    const data = await listMessages(id, { silent: true })
+    if (activeId.value !== id || sending.value) {
+      return
+    }
+    messages.value = Array.isArray(data.messages) ? data.messages.map(normalizeServerMessage) : []
+    resetVisibleCount()
+    if (componentSettings.isVisible('qa_settings')) {
+      kbId.value = data.conversation?.kb_id || null
+    }
+    prepareCachedHtml()
+    scheduleCacheMessages(id)
+    if (stickToBottom.value) {
+      scrollToBottom(true)
+    }
+  } catch {
+    // 保留本地缓存
+  }
 }
 
 function newConversation() {
   activeId.value = null
+  removeCached(CACHE_ACTIVE_ID)
   messages.value = []
+  resetVisibleCount()
   input.value = ''
   detail.value = null
   detailVisible.value = false
@@ -710,7 +1035,9 @@ function newConversation() {
 
 function onKbChange() {
   activeId.value = null
+  removeCached(CACHE_ACTIVE_ID)
   messages.value = []
+  resetVisibleCount()
   detail.value = null
   detailVisible.value = false
   deepMode.value = false
@@ -723,10 +1050,11 @@ async function removeConversation(item) {
     return
   }
   await deleteConversation(item.id)
+  removeCached(`chat:messages:${item.id}`)
   if (activeId.value === item.id) {
     newConversation()
   }
-  await loadConversations()
+  await loadConversations({ silent: false })
   ElMessage.success('会话已删除')
 }
 
@@ -817,9 +1145,10 @@ async function send() {
   }
   input.value = ''
   sending.value = true
-  messages.value.push({ role: 'user', content: question })
+  messages.value.push({ role: 'user', content: question, uid: `local-${Date.now()}` })
   const assistant = reactive({
     role: 'assistant',
+    uid: `assistant-${Date.now()}`,
     content: '',
     citations: [],
     showCitations: false,
@@ -832,6 +1161,7 @@ async function send() {
     cached: false,
     trace: [],
     rounds: 0,
+    html: '',
     agentStatus: deepMode.value ? '正在分析问题' : ''
   })
   messages.value.push(assistant)
@@ -842,7 +1172,7 @@ async function send() {
   abortController.value = new AbortController()
   let response
   try {
-    const apiBase = await resolveApiBase()
+    const apiBase = getApiBaseSync() || '/api/v1'
     response = await fetch(`${apiBase}/chat/stream`, {
       method: 'POST',
       headers: {
@@ -861,7 +1191,7 @@ async function send() {
     })
   } catch (error) {
     assistant.streaming = false
-    if (error?.name !== 'AbortError') resetApiBase()
+    if (error?.name !== 'AbortError' && !getStoredApiBase()) resetApiBase()
     assistant.content = error?.name === 'AbortError' ? '已停止生成' : '无法连接后端服务，请稍后重试'
     sending.value = false
     abortController.value = null
@@ -882,7 +1212,19 @@ async function send() {
     return
   }
 
-  const reader = response.body.getReader()
+  let reader
+  try {
+    reader = response.body?.getReader()
+    if (!reader) {
+      throw new Error('流式响应不可用')
+    }
+  } catch (error) {
+    assistant.streaming = false
+    assistant.content = '服务返回异常，请稍后重试'
+    sending.value = false
+    abortController.value = null
+    return
+  }
   const decoder = new TextDecoder('utf-8')
   let buffer = ''
   try {
@@ -912,14 +1254,28 @@ async function send() {
     assistant.streaming = false
     sending.value = false
     abortController.value = null
-    await loadConversations()
+    await loadConversations({ silent: true })
+    scheduleCacheMessages()
     scrollToBottom()
   }
+}
+
+function finalizeAssistant(assistant) {
+  const run = () => {
+    assistant.html = renderAnswerHtml(assistant.content, assistant.citations || [])
+    scheduleCacheMessages()
+  }
+  if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+    window.requestIdleCallback(run, { timeout: 1000 })
+    return
+  }
+  setTimeout(run, 0)
 }
 
 function handleEvent(payload, assistant) {
   if (payload.event === 'meta') {
     activeId.value = payload.conversation_id
+    queueCached(CACHE_ACTIVE_ID, activeId.value, TTL_DEEP_KB)
     assistant.strategy = payload.strategy
     assistant.mode = payload.mode || assistant.mode
     assistant.transfer_required = Boolean(payload.transfer_required)
@@ -948,6 +1304,7 @@ function handleEvent(payload, assistant) {
     if (payload.agent_rounds) {
       assistant.rounds = payload.agent_rounds
     }
+    finalizeAssistant(assistant)
   } else if (payload.event === 'error') {
     assistant.content += `\n${payload.detail}`
     assistant.streaming = false
@@ -1028,19 +1385,69 @@ async function toggleDetail() {
 }
 
 let readyPromise = null
+let revalidatePromise = null
+let lastRevalidateAt = 0
 let consuming = false
+
+function reconcileActiveConversation() {
+  if (!conversations.value.length) {
+    if (activeId.value) {
+      activeId.value = null
+      removeCached(CACHE_ACTIVE_ID)
+      messages.value = []
+      resetVisibleCount()
+    }
+    return
+  }
+  if (activeId.value && !conversations.value.some((item) => item.id === activeId.value)) {
+    activeId.value = null
+    removeCached(CACHE_ACTIVE_ID)
+    messages.value = []
+    resetVisibleCount()
+  }
+}
 
 function ensureReady() {
   if (!readyPromise) {
     readyPromise = (async () => {
-      await loadBaseData()
-      await loadConversations()
+      await Promise.allSettled([
+        loadBaseData({ silent: true }),
+        loadConversations({ silent: true })
+      ])
+      reconcileActiveConversation()
       if (conversations.value.length > 0 && !activeId.value) {
-        await openConversation(conversations.value[0].id)
+        await openConversation(conversations.value[0].id, { useCache: true, silent: true })
       }
+      scheduleCapabilities()
     })()
   }
   return readyPromise
+}
+
+async function revalidate({ force = false } = {}) {
+  if (revalidatePromise) {
+    return revalidatePromise
+  }
+  if (!force && Date.now() - lastRevalidateAt < 60000) {
+    return
+  }
+  revalidatePromise = (async () => {
+    await Promise.allSettled([
+      loadBaseData({ silent: true }),
+      loadConversations({ silent: true })
+    ])
+    reconcileActiveConversation()
+    if (activeId.value && !sending.value) {
+      refreshActiveMessages()
+    } else if (!activeId.value && conversations.value.length && messages.value.length === 0) {
+      openConversation(conversations.value[0].id, { useCache: true, silent: true })
+    }
+    scheduleCapabilities()
+  })().finally(() => {
+    revalidatePromise = null
+    lastRevalidateAt = Date.now()
+  })
+  return revalidatePromise
 }
 
 async function consumePendingQuestion() {
@@ -1048,7 +1455,9 @@ async function consumePendingQuestion() {
   if (!question || consuming) return
   consuming = true
   try {
-    await ensureReady()
+    if (!strategies.value.length && !kbList.value.length) {
+      await ensureReady()
+    }
     const query = { ...route.query }
     delete query.q
     await router.replace({ path: route.path, query })
@@ -1059,23 +1468,47 @@ async function consumePendingQuestion() {
   }
 }
 
-onMounted(async () => {
+function markFirstPaint() {
+  if (typeof performance === 'undefined') return
+  try {
+    performance.mark('chat:first-paint')
+    performance.measure('chat:setup-to-paint', 'chat:setup-start', 'chat:first-paint')
+    if (import.meta.env.DEV) {
+      const entry = performance.getEntriesByName('chat:setup-to-paint').pop()
+      if (entry) {
+        console.debug(`[perf] 问答页首帧 ${entry.duration.toFixed(1)}ms`)
+      }
+    }
+  } catch {
+    // 性能标记失败不影响页面
+  }
+}
+
+onMounted(() => {
   updateViewport()
   window.addEventListener('resize', updateViewport)
   document.addEventListener('visibilitychange', handleVisibilityChange)
   componentRefreshTimer = setInterval(refreshComponentSettings, 60000)
-  await componentSettings.ensureLoaded(true)
-  try {
-    await ensureReady()
-    await consumePendingQuestion()
-  } catch {
-    ElMessage.error('加载基础数据失败')
+  allowCapabilityWatch = true
+  componentSettings.ensureLoaded(false).catch(() => {})
+  if (messages.value.length) {
+    stickToBottom.value = true
+    scrollToBottom(true)
   }
+  revalidate({ force: true }).catch(() => {})
+  consumePendingQuestion().catch(() => ElMessage.error('加载基础数据失败'))
+  nextTick(() => {
+    requestAnimationFrame(markFirstPaint)
+  })
 })
 
-onActivated(async () => {
-  await componentSettings.ensureLoaded(true)
+onActivated(() => {
+  componentSettings.ensureLoaded(false).catch(() => {})
+  revalidate().catch(() => {})
   consumePendingQuestion().catch(() => ElMessage.error('加载基础数据失败'))
+  if (messages.value.length) {
+    scrollToBottom()
+  }
 })
 
 onUnmounted(() => {
@@ -1088,6 +1521,7 @@ onUnmounted(() => {
   if (abortController.value) {
     abortController.value.abort()
   }
+  clearTimeout(messageCacheTimer)
   voiceDisposed = true
   clearTimeout(recordTimer)
   if (mediaRecorder && mediaRecorder.state === 'recording') {
@@ -1100,6 +1534,22 @@ onUnmounted(() => {
 .streaming-cursor {
   color: #1f6fd0;
   margin-left: 2px;
+}
+
+.message {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+
+.load-earlier {
+  display: block;
+  margin: 6px auto 16px;
+  padding: 4px 12px;
+  border: none;
+  background: transparent;
+  color: #5b7ea8;
+  font-size: 13px;
+  cursor: pointer;
 }
 
 .detail-panel {
