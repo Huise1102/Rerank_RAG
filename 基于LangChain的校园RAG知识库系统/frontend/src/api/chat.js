@@ -1,7 +1,7 @@
-import request from './request'
+import request, { dedupeGet } from './request'
 
-export function listConversations(appKey) {
-  return request.get('/conversations', { params: { app_key: appKey } })
+export function listConversations(appKey, config = {}) {
+  return dedupeGet('/conversations', { params: { app_key: appKey }, ...config })
 }
 
 export function createConversation(appKey) {
@@ -12,20 +12,20 @@ export function deleteConversation(id) {
   return request.delete(`/conversations/${id}`)
 }
 
-export function listMessages(id) {
-  return request.get(`/conversations/${id}/messages`)
+export function listMessages(id, config = {}) {
+  return dedupeGet(`/conversations/${id}/messages`, config)
 }
 
 export function getRetrievalDetail(messageId) {
   return request.get(`/messages/${messageId}/retrieval-detail`)
 }
 
-export function listKnowledgeBases(appMode = 'user') {
-  return request.get(appMode === 'admin' ? '/kb' : '/knowledge-bases')
+export function listKnowledgeBases(appMode = 'user', config = {}) {
+  return dedupeGet(appMode === 'admin' ? '/kb' : '/knowledge-bases', config)
 }
 
-export function getChatCapabilities(kbId) {
-  return request.get('/chat/capabilities', { params: { kb_id: kbId } })
+export function getChatCapabilities(kbId, config = {}) {
+  return dedupeGet('/chat/capabilities', { params: { kb_id: kbId }, ...config })
 }
 
 export function transcribeAudio(file) {
@@ -37,8 +37,8 @@ export function transcribeAudio(file) {
   })
 }
 
-export function listStrategies() {
-  return request.get('/strategies')
+export function listStrategies(config = {}) {
+  return dedupeGet('/strategies', config)
 }
 
 export function submitFeedback(payload) {
