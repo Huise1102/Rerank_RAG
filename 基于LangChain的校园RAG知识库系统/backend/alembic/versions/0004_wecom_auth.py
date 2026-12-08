@@ -1,11 +1,11 @@
-"""企业微信身份绑定表
+"""企业微信身份绑定表（历史迁移）
 
 Revision ID: 0004_wecom_auth
 Revises: 0003_stage3_governance
 Create Date: 2026-11-13
 
-新增企业微信外部身份与站内账号的绑定关系，企业微信为唯一的外部身份接入方式。
-迁移采用存在性判断，兼容已按当前模型直接建表的新库。
+企业微信登录已整体移除，本迁移仅保留用于维持既有迁移链；
+新库执行到 0008_drop_auth_identities 时会删除该表。
 """
 from collections.abc import Sequence
 
