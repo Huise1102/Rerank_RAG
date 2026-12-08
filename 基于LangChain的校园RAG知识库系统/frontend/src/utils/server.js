@@ -1,12 +1,15 @@
-// 后端地址解析：优先使用用户手动设置的地址，否则在已知地址中自动探测可用后端。
+// 后端地址解析：优先使用同步地址，后台再做可选探测。
+// 业务请求不再为每个请求探测 /health/live，只有显式发现或用户保存时才探测。
 const STORAGE_KEY = 'rag_server_api_base'
+const SESSION_KEY = 'rag_session_api_base'
 const ENV_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim()
 const FALLBACK_ORIGINS = ['http://192.168.0.103:8004', 'http://10.66.117.114:8004']
-const PROBE_TIMEOUT = 2500
-const CACHE_TTL = 30000
+const PROBE_TIMEOUT = 800
+const VALIDATE_TIMEOUT = 2500
+const DISCOVERY_TTL = 10 * 60 * 1000
 
-let cachedBase = ''
-let cachedAt = 0
+let discoveryPromise = null
+let discoveredAt = 0
 
 function parseAddress(input) {
   let value = String(input || '').trim()
@@ -60,9 +63,33 @@ function candidateOrigins() {
   return [...new Set(list.filter(Boolean))]
 }
 
-async function probeStatus(origin, path) {
+function sessionBase() {
+  try {
+    return sessionStorage.getItem(SESSION_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+function setSessionBase(base) {
+  try {
+    sessionStorage.setItem(SESSION_KEY, base)
+  } catch {
+    // ignore
+  }
+}
+
+function clearSessionBase() {
+  try {
+    sessionStorage.removeItem(SESSION_KEY)
+  } catch {
+    // ignore
+  }
+}
+
+async function probeStatus(origin, path, timeout = PROBE_TIMEOUT) {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT)
+  const timer = setTimeout(() => controller.abort(), timeout)
   try {
     const response = await fetch(`${origin}${path}`, {
       signal: controller.signal,
@@ -76,48 +103,82 @@ async function probeStatus(origin, path) {
   }
 }
 
-async function probeOrigin(origin) {
+async function probeOrigin(origin, timeout = PROBE_TIMEOUT) {
   // 优先使用轻量存活接口；旧版本后端没有该接口时回退到 /health
-  const live = await probeStatus(origin, '/health/live')
+  const live = await probeStatus(origin, '/health/live', timeout)
   if (live >= 200 && live < 300) return true
   if (live === 404) {
-    const legacy = await probeStatus(origin, '/health')
+    const legacy = await probeStatus(origin, '/health', timeout)
     return legacy >= 200 && legacy < 300
   }
   return false
 }
 
+export function getApiBaseSync() {
+  const stored = getStoredApiBase()
+  if (stored) return stored
+  const session = sessionBase()
+  if (session) return session
+  if (/^https?:\/\//i.test(ENV_BASE)) return ENV_BASE
+  if (typeof window !== 'undefined') {
+    if (ENV_BASE.startsWith('/')) return `${window.location.origin}${ENV_BASE}`
+    return `${window.location.origin}/api/v1`
+  }
+  return ''
+}
+
+export async function discoverApiBase() {
+  if (discoveryPromise) return discoveryPromise
+  if (sessionBase() && Date.now() - discoveredAt < DISCOVERY_TTL) {
+    return sessionBase()
+  }
+  discoveryPromise = (async () => {
+    const origins = candidateOrigins()
+    const attempts = origins.map(async (origin) => {
+      if (await probeOrigin(origin, PROBE_TIMEOUT)) {
+        return `${origin}/api/v1`
+      }
+      throw new Error('unreachable')
+    })
+    try {
+      const base = await Promise.any(attempts)
+      setSessionBase(base)
+      discoveredAt = Date.now()
+      return base
+    } catch {
+      return getApiBaseSync() || `${origins[0] || 'http://127.0.0.1:8004'}/api/v1`
+    }
+  })().finally(() => {
+    discoveryPromise = null
+  })
+  return discoveryPromise
+}
+
 export async function resolveApiBase() {
   const stored = getStoredApiBase()
-  if (stored) {
-    if (await probeOrigin(originOf(stored))) return stored
-    localStorage.removeItem(STORAGE_KEY)
-  }
-  if (cachedBase && Date.now() - cachedAt < CACHE_TTL) return cachedBase
-
-  const origins = candidateOrigins()
-  const results = await Promise.all(origins.map(async (origin) => ((await probeOrigin(origin)) ? origin : '')))
-  const hit = results.find(Boolean)
-  cachedBase = hit ? `${hit}/api/v1` : ENV_BASE || `${origins[0] || 'http://127.0.0.1:8004'}/api/v1`
-  cachedAt = Date.now()
-  return cachedBase
+  if (stored) return stored
+  const session = sessionBase()
+  if (session) return session
+  if (/^https?:\/\//i.test(ENV_BASE)) return ENV_BASE
+  return discoverApiBase()
 }
 
 export function resetApiBase() {
-  cachedBase = ''
-  cachedAt = 0
+  clearSessionBase()
+  discoveredAt = 0
+  discoveryPromise = null
 }
 
 export async function saveServerOverride(input) {
   const apiBase = toApiBase(input)
   if (!apiBase) throw new Error('地址格式不正确')
   const origin = originOf(apiBase)
-  if (!(await probeOrigin(origin))) {
+  if (!(await probeOrigin(origin, VALIDATE_TIMEOUT))) {
     throw new Error('无法连接该地址，请确认后端已启动且手机与电脑在同一网络')
   }
   localStorage.setItem(STORAGE_KEY, apiBase)
-  cachedBase = apiBase
-  cachedAt = Date.now()
+  setSessionBase(apiBase)
+  discoveredAt = Date.now()
   return apiBase
 }
 
