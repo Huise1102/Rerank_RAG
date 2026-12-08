@@ -4,6 +4,14 @@ import {
   listVisibleKbDocuments,
   listVisibleKbs
 } from '../api/knowledge'
+import { getCached, queueCached } from '../utils/appCache'
+
+const LIST_NAME = 'kb:list'
+const ACTIVE_NAME = 'kb:active-id'
+const LIST_TTL = 5 * 60 * 1000
+const DETAIL_TTL = 10 * 60 * 1000
+const DOCS_TTL = 10 * 60 * 1000
+const DOC_LIMIT = 200
 
 const VISIBILITY_LABELS = {
   public: '全校公开',
@@ -59,11 +67,15 @@ export function formatSize(bytes) {
  * 只调用用户可读接口，不包含任何新增、修改、删除操作。
  */
 export function useKnowledgeBase() {
-  const kbs = ref([])
-  const activeKbId = ref(null)
-  const detail = ref(null)
-  const documents = ref([])
-  const loading = ref(false)
+  const listEntry = getCached(LIST_NAME)
+  const savedActive = getCached(ACTIVE_NAME)?.data ?? null
+  const detailEntry = savedActive ? getCached(`kb:detail:${savedActive}`) : null
+  const docsEntry = savedActive ? getCached(`kb:docs:${savedActive}`) : null
+  const kbs = ref(Array.isArray(listEntry?.data) ? listEntry.data : [])
+  const activeKbId = ref(savedActive)
+  const detail = ref(detailEntry?.data || null)
+  const documents = ref(Array.isArray(docsEntry?.data) ? docsEntry.data : [])
+  const loading = ref(!listEntry?.data)
   const detailLoading = ref(false)
   const error = ref('')
   const previewVisible = ref(false)
@@ -73,7 +85,27 @@ export function useKnowledgeBase() {
     () => kbs.value.find((item) => item.id === activeKbId.value) || null
   )
 
-  async function selectKb(id) {
+  let loadPromise = null
+  let detailToken = 0
+
+  function applyList(list, { cache = true } = {}) {
+    kbs.value = Array.isArray(list) ? list : []
+    if (cache) {
+      queueCached(LIST_NAME, kbs.value, LIST_TTL)
+    }
+    if (!kbs.value.length) {
+      activeKbId.value = null
+      detail.value = null
+      documents.value = []
+      return
+    }
+    if (!kbs.value.some((item) => item.id === activeKbId.value)) {
+      activeKbId.value = kbs.value[0].id
+    }
+    queueCached(ACTIVE_NAME, activeKbId.value, 24 * 60 * 60 * 1000)
+  }
+
+  async function selectKb(id, { silent = true } = {}) {
     if (!id) {
       activeKbId.value = null
       detail.value = null
@@ -81,56 +113,75 @@ export function useKnowledgeBase() {
       return
     }
     activeKbId.value = id
-    detailLoading.value = true
+    queueCached(ACTIVE_NAME, id, 24 * 60 * 60 * 1000)
+    const token = ++detailToken
+    const cachedDetail = getCached(`kb:detail:${id}`)
+    const cachedDocs = getCached(`kb:docs:${id}`)
+    if (cachedDetail?.data) {
+      detail.value = cachedDetail.data
+    }
+    if (Array.isArray(cachedDocs?.data)) {
+      documents.value = cachedDocs.data
+    }
+    detailLoading.value = !cachedDetail?.data
     error.value = ''
     try {
       const [kbDetail, kbDocuments] = await Promise.all([
-        getVisibleKb(id),
-        listVisibleKbDocuments(id)
+        getVisibleKb(id, { silent }),
+        listVisibleKbDocuments(id, { silent })
       ])
-      // 快速切换知识库时丢弃过期响应
-      if (activeKbId.value !== id) {
+      if (token !== detailToken || activeKbId.value !== id) {
         return
       }
       detail.value = kbDetail
       documents.value = Array.isArray(kbDocuments) ? kbDocuments : []
-    } catch (e) {
-      if (activeKbId.value === id) {
+      queueCached(`kb:detail:${id}`, kbDetail, DETAIL_TTL)
+      queueCached(`kb:docs:${id}`, documents.value.slice(0, DOC_LIMIT), DOCS_TTL)
+    } catch {
+      if (token === detailToken && activeKbId.value === id && !cachedDetail?.data) {
         detail.value = null
         documents.value = []
         error.value = '知识库详情加载失败，请稍后重试'
       }
     } finally {
-      if (activeKbId.value === id) {
+      if (token === detailToken) {
         detailLoading.value = false
       }
     }
   }
 
-  async function load() {
-    loading.value = true
-    error.value = ''
-    try {
-      const list = await listVisibleKbs()
-      kbs.value = Array.isArray(list) ? list : []
-      if (kbs.value.length === 0) {
-        activeKbId.value = null
-        detail.value = null
-        documents.value = []
-        return
-      }
-      const stillVisible = kbs.value.some((item) => item.id === activeKbId.value)
-      const targetId = stillVisible ? activeKbId.value : kbs.value[0].id
-      await selectKb(targetId)
-    } catch (e) {
-      kbs.value = []
-      activeKbId.value = null
-      detail.value = null
-      documents.value = []
-      error.value = '知识库目录加载失败，请稍后重试'
-    } finally {
-      loading.value = false
+  async function load({ silent = true, ifStale = false, maxAgeMs = LIST_TTL } = {}) {
+    const cached = getCached(LIST_NAME)
+    if (ifStale && cached && !cached.stale && cached.t && Date.now() - cached.t < maxAgeMs) {
+      return
     }
+    if (cached?.data?.length) {
+      applyList(cached.data, { cache: false })
+      loading.value = false
+    } else {
+      loading.value = true
+    }
+    if (loadPromise) {
+      return loadPromise
+    }
+    loadPromise = (async () => {
+      try {
+        const list = await listVisibleKbs({ silent })
+        applyList(list)
+        const target = activeKbId.value || kbs.value[0]?.id
+        if (target) {
+          await selectKb(target, { silent })
+        }
+      } catch {
+        if (!kbs.value.length) {
+          error.value = '知识库目录加载失败，请稍后重试'
+        }
+      } finally {
+        loading.value = false
+        loadPromise = null
+      }
+    })()
+    return loadPromise
   }
 
   function openPreview(document) {
