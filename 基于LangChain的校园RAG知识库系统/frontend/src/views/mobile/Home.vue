@@ -21,7 +21,7 @@
       </div>
     </section>
 
-    <section class="entries">
+    <section class="entries" @touchstart.passive="() => warmup()">
       <button v-for="item in entries" :key="item.label" class="entry" type="button" @click="item.action">
         <span class="entry-icon" :class="item.color">
           <el-icon :size="22"><component :is="item.icon" /></el-icon>
@@ -32,7 +32,7 @@
 
     <section class="hot">
       <div class="section-title">大家都在问</div>
-      <div class="hot-list">
+      <div class="hot-list" @touchstart.passive="() => warmup()">
         <button v-for="item in hotQuestions" :key="item" class="hot-item" type="button" @click="ask(item)">
           {{ item }}
         </button>
@@ -42,13 +42,25 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Bell, ChatDotRound, Collection, Document, Promotion } from '@element-plus/icons-vue'
+import { warmup } from '../../utils/prefetch'
 
 const router = useRouter()
 const question = ref('')
+
+function scheduleWarmup() {
+  if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+    window.requestIdleCallback(() => warmup(), { timeout: 1200 })
+    return
+  }
+  setTimeout(() => warmup(), 0)
+}
+
+onMounted(scheduleWarmup)
+onActivated(scheduleWarmup)
 
 const hotQuestions = [
   '二等奖学金需要什么条件？',
@@ -57,9 +69,9 @@ const hotQuestions = [
 ]
 
 const entries = [
-  { label: '快速问答', icon: ChatDotRound, color: 'blue', action: () => router.push('/chat') },
-  { label: '知识库', icon: Collection, color: 'green', action: () => router.push('/knowledge') },
-  { label: '我的反馈', icon: Document, color: 'orange', action: () => router.push('/feedback') },
+  { label: '快速问答', icon: ChatDotRound, color: 'blue', action: () => { warmup(); router.push('/chat') } },
+  { label: '知识库', icon: Collection, color: 'green', action: () => { warmup(); router.push('/knowledge') } },
+  { label: '我的反馈', icon: Document, color: 'orange', action: () => { warmup(); router.push('/feedback') } },
   { label: '通知', icon: Bell, color: 'purple', action: () => window.dispatchEvent(new CustomEvent('open-notifications')) }
 ]
 
@@ -74,6 +86,7 @@ function ask(text) {
     return
   }
   question.value = ''
+  warmup()
   router.push({ path: '/chat', query: { q: value } })
 }
 </script>
