@@ -88,7 +88,6 @@ sudo -u campus chmod 600 $APP/.env
 | `CORS_ORIGINS` | 填三个前端域名，逗号分隔，不能留 `*` |
 | `LLM_PROVIDER` | `vllm`（上线）/ `api`（在线）/ `ollama`（调试） |
 | `VLLM_BASE_URL/VLLM_MODEL` | 选择 vLLM 时填写，如 `http://127.0.0.1:8001/v1` |
-| `WECOM_CORP_ID/AGENT_ID/SECRET/REDIRECT_URI` | 使用企业微信入口时必填，回调需公网 HTTPS |
 | `CONTENT_SECURITY_POLICY` 相关 | 按学校要求调整，默认已可用 |
 
 `EMBEDDING_DEVICE` 保持 `cpu` 即可，有 GPU 再改 `cuda`；`RERANK_INPUT_K=12` 是实测过的取值。
@@ -170,8 +169,7 @@ sudo ufw allow 80,443/tcp
 3. 「文档管理」上传 PDF/DOCX → 解析 → 发布（原始文件直接上传，无需预处理）；
 4. 「检索策略」确认召回条数（**预设优先于 `.env`**，改 `.env` 不生效）；
 5. 「模型配置」选择来源并点「测试连接」；
-6. 「智能体设置」按需开启智能问答，指定角色与知识库白名单；
-7. 使用企业微信入口时，在企微后台把可信域名与回调地址指向移动端域名。
+6. 「智能体设置」按需开启智能问答，指定角色与知识库白名单。
 
 ## 10. 升级与回滚
 
