@@ -1,5 +1,5 @@
 <template>
-  <div class="page">
+  <div class="page gaps-page">
     <div class="page-head">
       <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
         <el-select v-model="filters.status" clearable placeholder="全部状态" style="width: 140px" @change="load">
@@ -38,7 +38,8 @@
         </div>
       </div>
 
-      <el-table :data="items" size="small" max-height="480">
+      <div class="table-wrap">
+        <el-table :data="items" size="small" height="100%">
       <el-table-column prop="question" label="问题" min-width="280" />
       <el-table-column prop="kb_name" label="知识库" width="150" />
       <el-table-column prop="occurrences" label="出现次数" width="100" />
@@ -64,9 +65,10 @@
         </template>
       </el-table-column>
     </el-table>
+      </div>
 
       <el-pagination
-        style="margin-top: 12px"
+        class="pager"
         layout="total, prev, pager, next"
         :total="total"
         :page-size="filters.page_size"
@@ -230,11 +232,30 @@ onActivated(async () => {
 </script>
 
 <style scoped>
+.gaps-page {
+  flex: 1;
+  min-height: 0;
+}
+
 .panel {
   background: #fff;
   border: 1px solid #ebeef5;
   border-radius: 10px;
   padding: 14px 16px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.table-wrap {
+  flex: 1;
+  min-height: 0;
+}
+
+.pager {
+  margin-top: 12px;
+  flex: none;
 }
 
 .panel-head {
