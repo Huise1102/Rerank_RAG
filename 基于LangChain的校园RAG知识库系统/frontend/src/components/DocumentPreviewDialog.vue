@@ -144,10 +144,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
+import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { previewVisibleDocument } from '../api/knowledge'
 import { formatDate, formatSize } from '../composables/useKnowledgeBase'
 
 marked.setOptions({ gfm: true, breaks: true })
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -178,13 +181,7 @@ const continuousContainer = ref(null)
 const continuousSlots = ref([])
 const continuousHasWide = ref(false)
 
-const PDFJS_CDNS = [
-  'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy',
-  'https://unpkg.com/pdfjs-dist@4.10.38/legacy'
-]
-
 let pdfDocument = null
-let pdfLibPromise = null
 let renderToken = 0
 let continuousObserver = null
 let continuousScrollRaf = 0
@@ -204,24 +201,7 @@ const markdownHtml = computed(() => {
 })
 
 async function loadPdfJs() {
-  if (pdfLibPromise) {
-    return pdfLibPromise
-  }
-  pdfLibPromise = (async () => {
-    let lastError = null
-    for (const base of PDFJS_CDNS) {
-      try {
-        const lib = await import(/* @vite-ignore */ `${base}/build/pdf.min.mjs`)
-        lib.GlobalWorkerOptions.workerSrc = `${base}/build/pdf.worker.min.mjs`
-        return lib
-      } catch (error) {
-        lastError = error
-      }
-    }
-    pdfLibPromise = null
-    throw lastError || new Error('PDF.js 加载失败')
-  })()
-  return pdfLibPromise
+  return pdfjsLib
 }
 
 async function renderCurrentPage(resetScroll = false) {
@@ -723,7 +703,8 @@ watch(
     } else {
       destroyPdf()
     }
-  }
+  },
+  { immediate: true }
 )
 
 function handleResize() {
