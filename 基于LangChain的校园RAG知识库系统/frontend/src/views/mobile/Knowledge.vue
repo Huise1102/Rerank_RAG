@@ -193,6 +193,7 @@
     </template>
 
     <DocumentPreviewDialog
+      v-if="previewVisible"
       v-model="previewVisible"
       :document="previewDocument"
       :mobile="true"
@@ -201,10 +202,12 @@
 </template>
 
 <script setup>
-import { computed, onActivated, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onActivated, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Loading, Search } from '@element-plus/icons-vue'
-import DocumentPreviewDialog from '../../components/DocumentPreviewDialog.vue'
+const DocumentPreviewDialog = defineAsyncComponent(
+  () => import('../../components/DocumentPreviewDialog.vue')
+)
 import {
   formatDate,
   formatDateTime,
@@ -294,7 +297,7 @@ watch(docKeyword, () => {
 
 onActivated(() => {
   showList.value = true
-  load()
+  load({ ifStale: true })
 })
 </script>
 
