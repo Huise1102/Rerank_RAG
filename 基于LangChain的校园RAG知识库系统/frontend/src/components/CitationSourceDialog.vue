@@ -63,10 +63,7 @@
             </section>
           </div>
           <div v-if="showLocateHint" class="cite-locate-hint">
-            未能在页面文字层精确定位引用片段，已定位到第 {{ citation.page }} 页，可在下方查看引用原文。
-          </div>
-          <div v-if="citation.text || citation.snippet" class="cite-source-snippet">
-            {{ citation.text || citation.snippet }}
+            未能在页面文字层精确定位引用片段，已定位到第 {{ citation.page }} 页。
           </div>
         </template>
       </template>
@@ -86,6 +83,25 @@
       <span v-if="pages.length" class="cite-source-page-hint">
         已定位：{{ pageRangeLabel }}
       </span>
+      <span v-if="citations.length > 1" class="cite-source-nav">
+        引用 {{ citationIndex + 1 }} / {{ citations.length }}
+      </span>
+      <el-button
+        v-if="citations.length > 1"
+        size="small"
+        :disabled="citationIndex <= 0"
+        @click="go(-1)"
+      >
+        上一处
+      </el-button>
+      <el-button
+        v-if="citations.length > 1"
+        size="small"
+        :disabled="citationIndex >= citations.length - 1"
+        @click="go(1)"
+      >
+        下一处
+      </el-button>
       <el-button @click="close">关闭</el-button>
     </template>
   </el-dialog>
@@ -93,15 +109,21 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
+import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { previewVisibleDocument } from '../api/knowledge'
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   citation: { type: Object, default: null },
+  citations: { type: Array, default: () => [] },
+  citationIndex: { type: Number, default: 0 },
   mobile: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits(['update:modelValue', 'update:citation-index'])
 
 const loading = ref(false)
 const error = ref('')
@@ -117,18 +139,18 @@ const showLocateHint = ref(false)
 const targetPage = ref(1)
 const pagesContainer = ref(null)
 
-const PDFJS_CDNS = [
-  'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy',
-  'https://unpkg.com/pdfjs-dist@4.10.38/legacy'
-]
-
 const pageRefs = new Map()
 const canvasRefs = new Map()
 
 let pdfLib = null
 let pdfDocument = null
-let pdfLibPromise = null
 let renderToken = 0
+let loadedDocumentId = ''
+let loadSeq = 0
+
+async function loadPdfJs() {
+  return pdfjsLib
+}
 
 const dialogTitle = computed(() => {
   const title = props.citation?.doc_title || props.citation?.filename || '引用原文'
@@ -152,27 +174,6 @@ function normalizeText(value) {
     .split('')
     .filter((char) => !IGNORABLE.test(char))
     .join('')
-}
-
-async function loadPdfJs() {
-  if (pdfLibPromise) {
-    return pdfLibPromise
-  }
-  pdfLibPromise = (async () => {
-    let lastError = null
-    for (const base of PDFJS_CDNS) {
-      try {
-        const lib = await import(/* @vite-ignore */ `${base}/build/pdf.min.mjs`)
-        lib.GlobalWorkerOptions.workerSrc = `${base}/build/pdf.worker.min.mjs`
-        return lib
-      } catch (error) {
-        lastError = error
-      }
-    }
-    pdfLibPromise = null
-    throw lastError || new Error('PDF.js 加载失败')
-  })()
-  return pdfLibPromise
 }
 
 function setPageRef(pageNumber, element) {
@@ -352,7 +353,23 @@ async function renderPage(page, token) {
   showLocateHint.value = pages.value.some((item) => item.highlights.length > 0) === false
 }
 
+function resetPdf() {
+  renderToken += 1
+  if (pdfDocument) {
+    pdfDocument.destroy()
+    pdfDocument = null
+  }
+  pdfLoading.value = false
+  pdfError.value = ''
+  pages.value = []
+  showLocateHint.value = false
+  targetPage.value = 1
+  pageRefs.clear()
+  canvasRefs.clear()
+}
+
 async function loadPdf(blob) {
+  resetPdf()
   pdfLoading.value = true
   pdfError.value = ''
   try {
@@ -407,21 +424,30 @@ async function loadPdf(blob) {
 }
 
 async function load() {
-  if (!props.citation?.document_id) {
+  const documentId = props.citation?.document_id
+  if (!documentId) {
     error.value = '这条引用没有关联可预览的文档'
     loading.value = false
     return
   }
 
-  const documentId = props.citation.document_id
-  cleanup()
+  const canReuse = documentId === loadedDocumentId && blobData.value
+  if (!canReuse) {
+    cleanup()
+  } else {
+    resetPdf()
+    error.value = ''
+    loading.value = false
+  }
+  const seq = ++loadSeq
   loading.value = true
   try {
-    const blob = await previewVisibleDocument(documentId)
-    if (!props.modelValue || props.citation?.document_id !== documentId) {
+    const blob = canReuse ? blobData.value : await previewVisibleDocument(documentId)
+    if (seq !== loadSeq || !props.modelValue || props.citation?.document_id !== documentId) {
       return
     }
     blobData.value = blob
+    loadedDocumentId = documentId
     const filename = String(props.citation.filename || '')
     let isPdf =
       String(blob.type || '').toLowerCase().includes('pdf') || /\.pdf$/i.test(filename)
@@ -433,7 +459,9 @@ async function load() {
       }
     }
     if (isPdf) {
-      blobUrl.value = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }))
+      if (!blobUrl.value) {
+        blobUrl.value = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }))
+      }
       kind.value = 'pdf'
       loading.value = false
       await loadPdf(blob)
@@ -442,35 +470,25 @@ async function load() {
       kind.value = 'text'
     }
   } catch (error) {
-    if (props.modelValue && props.citation?.document_id === documentId) {
+    if (seq === loadSeq && props.modelValue && props.citation?.document_id === documentId) {
       error.value = '引用原文加载失败，可能无查看权限或文件不存在'
     }
   } finally {
-    if (props.citation?.document_id === documentId) {
+    if (seq === loadSeq) {
       loading.value = false
     }
   }
 }
 
 function cleanup() {
-  renderToken += 1
-  if (pdfDocument) {
-    pdfDocument.destroy()
-    pdfDocument = null
-  }
-  pdfLib = null
-  pdfLoading.value = false
-  pdfError.value = ''
-  pages.value = []
-  showLocateHint.value = false
-  targetPage.value = 1
-  pageRefs.clear()
-  canvasRefs.clear()
+  loadSeq += 1
+  resetPdf()
   if (blobUrl.value) {
     URL.revokeObjectURL(blobUrl.value)
     blobUrl.value = ''
   }
   blobData.value = null
+  loadedDocumentId = ''
   textContent.value = ''
   kind.value = ''
   error.value = ''
@@ -505,13 +523,26 @@ function close() {
   emit('update:modelValue', false)
 }
 
+function go(offset) {
+  const next = props.citationIndex + offset
+  if (next >= 0 && next < props.citations.length) {
+    emit('update:citation-index', next)
+  }
+}
+
 watch(
-  [() => props.modelValue, () => props.citation?.document_id, () => props.citation?.page],
+  [
+    () => props.modelValue,
+    () => props.citationIndex,
+    () => props.citation?.document_id,
+    () => props.citation?.page
+  ],
   ([visible]) => {
     if (visible) {
       load()
     }
-  }
+  },
+  { immediate: true }
 )
 
 onBeforeUnmount(cleanup)
@@ -644,6 +675,12 @@ onBeforeUnmount(cleanup)
 .cite-source-page-hint {
   margin-right: 12px;
   color: #909399;
+  font-size: 12px;
+}
+
+.cite-source-nav {
+  margin-right: 12px;
+  color: #409eff;
   font-size: 12px;
 }
 </style>
