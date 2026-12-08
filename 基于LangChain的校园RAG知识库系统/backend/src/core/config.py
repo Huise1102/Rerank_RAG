@@ -50,22 +50,6 @@ class Settings(BaseSettings):
     content_filter_enabled: bool = True
     content_filter_extra_words: str = ""
 
-    wecom_enabled: bool = False
-    wecom_corp_id: str = ""
-    wecom_agent_id: str = ""
-    wecom_secret: str = ""
-    wecom_redirect_uri: str = ""
-    wecom_api_base: str = "https://qyapi.weixin.qq.com"
-
-    @property
-    def wecom_configured(self) -> bool:
-        return bool(
-            self.wecom_corp_id
-            and self.wecom_agent_id
-            and self.wecom_secret
-            and self.wecom_redirect_uri
-        )
-
     llm_provider: str = "api"
     llm_base_url: str = "https://api.deepseek.com/v1"
     llm_api_key: str = ""
