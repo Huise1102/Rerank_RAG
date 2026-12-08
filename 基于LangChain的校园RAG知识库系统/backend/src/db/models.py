@@ -56,24 +56,6 @@ class User(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
-class AuthIdentity(Base):
-    __tablename__ = "auth_identities"
-
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    provider: Mapped[str] = mapped_column(String(20), nullable=False, default="wecom")
-    external_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    user_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
-    )
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
-
-    __table_args__ = (
-        UniqueConstraint("provider", "external_id", name="uq_auth_identities_external"),
-        Index("ix_auth_identities_user", "user_id"),
-    )
-
-
 class AuthSession(Base):
     __tablename__ = "auth_sessions"
 
