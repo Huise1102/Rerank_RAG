@@ -240,7 +240,7 @@ function goChat() {
   router.push('/chat')
 }
 
-onActivated(load)
+onActivated(() => load({ ifStale: true }))
 </script>
 
 <style scoped>
