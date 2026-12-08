@@ -19,6 +19,9 @@ Thumbs.db
 # TRAE 生成 HTML 报告时自动打包的分享包
 .trae-html-share-packages/
 
+# 本地项目技能（仅本机使用，不随仓库提交）
+skills/
+
 # 运行时产物
 *.log
 *.tmp
