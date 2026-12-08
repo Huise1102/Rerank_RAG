@@ -74,7 +74,7 @@ async def issue_session(
     action: str = "login",
     detail: str | None = None,
 ) -> tuple[str, User]:
-    """为用户签发登录会话并写入审计日志，账号密码与企业微信登录共用。"""
+    """为用户签发登录会话并写入审计日志。"""
     jti = uuid.uuid4().hex
     token, expires_at = create_access_token(user.id, jti)
     db.add(
