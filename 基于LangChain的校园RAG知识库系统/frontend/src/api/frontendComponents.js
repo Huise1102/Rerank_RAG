@@ -1,7 +1,7 @@
-import request from './request'
+import request, { dedupeGet } from './request'
 
-export function getRuntimeFrontendComponents(client) {
-  return request.get('/frontend-components', { params: { client } })
+export function getRuntimeFrontendComponents(client, config = {}) {
+  return dedupeGet('/frontend-components', { params: { client }, ...config })
 }
 
 export function getAdminFrontendComponents() {
