@@ -15,9 +15,10 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import axios from 'axios'
 import { getStoredApiBase, resolveApiBase, toOrigin } from '../utils/server'
 
-const POLL_INTERVAL = 10000
-const RETRY_INTERVAL = 5000
-const HEALTH_TIMEOUT = 8000
+const POLL_INTERVAL = 15000
+const RETRY_INTERVAL = 8000
+const HEALTH_TIMEOUT = 20000
+const FAILURE_THRESHOLD = 4
 const HEALTH_PATH = '/health/live'
 const ENV_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim()
 
@@ -49,9 +50,9 @@ async function checkHealth() {
       failures = 0
       visible.value = false
     } else {
-      // 连续两次超时或 5xx 才提示，避免单次网络抖动或预览卡顿误报
+      // 连续多次超时或 5xx 才提示，避免云隧道抖动、大文件预览占满连接时误报
       failures += 1
-      visible.value = failures >= 2
+      visible.value = failures >= FAILURE_THRESHOLD
     }
   } finally {
     checking.value = false
