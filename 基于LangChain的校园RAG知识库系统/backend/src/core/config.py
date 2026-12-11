@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
 
     secret_key: str = "please-change-this-secret-in-env"
-    access_token_expire_minutes: int = 480
+    access_token_expire_minutes: int = 43200
 
     cors_origins: str = (
         "http://localhost:5174,http://127.0.0.1:5174,"
