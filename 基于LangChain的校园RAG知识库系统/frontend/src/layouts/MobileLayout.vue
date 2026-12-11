@@ -53,6 +53,12 @@
             <span>深色模式</span>
             <span class="account-meta">{{ isDark ? '已开启' : '已关闭' }}</span>
           </button>
+          <button type="button" @click="openFromAccount(checkAppUpdate)">
+            <span>检查更新</span>
+            <span class="account-meta">
+              {{ appUpdate.currentVersion ? `当前 ${appUpdate.currentVersion}` : '获取最新版本' }}
+            </span>
+          </button>
         </div>
 
         <button class="account-logout" type="button" @click="logout">退出登录</button>
@@ -95,6 +101,7 @@ import {
 } from '../composables/useNotifications'
 import PasswordDialog from '../components/PasswordDialog.vue'
 import { useTheme } from '../composables/useTheme'
+import { appUpdate, checkForUpdate } from '../composables/useAppUpdate'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -137,6 +144,10 @@ function openFromAccount(action) {
 
 function openPasswordDialog() {
   passwordDialog.value = true
+}
+
+function checkAppUpdate() {
+  checkForUpdate(true)
 }
 
 async function openNotifications() {
