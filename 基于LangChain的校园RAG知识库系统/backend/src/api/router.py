@@ -11,6 +11,7 @@ from src.api.routes import (
     admin_settings,
     admin_users,
     agreements,
+    app_release,
     auth,
     chat,
     departments,
@@ -24,6 +25,7 @@ from src.api.routes import (
 )
 
 api_router = APIRouter()
+api_router.include_router(app_release.router)
 api_router.include_router(auth.router)
 api_router.include_router(agreements.router)
 api_router.include_router(chat.router)
