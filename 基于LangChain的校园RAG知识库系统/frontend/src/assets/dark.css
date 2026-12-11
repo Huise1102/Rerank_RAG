@@ -1,4 +1,4 @@
-/* 深色模式覆盖：Element Plus 组件由官方暗色变量接管，这里处理页面自定义样式 */
+/* æ·±è‰²æ¨¡å¼è¦†ç›–ï¼šElement Plus ç»„ä»¶ç”±å®˜æ–¹æš—è‰²å˜é‡æŽ¥ç®¡ï¼Œè¿™é‡Œå¤„ç†é¡µé¢è‡ªå®šä¹‰æ ·å¼ */
 
 html.dark {
   color-scheme: dark;
@@ -10,7 +10,7 @@ html.dark #app {
   color: #d6ddea;
 }
 
-/* 顶部栏与侧栏 */
+/* é¡¶éƒ¨æ ä¸Žä¾§æ  */
 html.dark .admin-header {
   background: #141c2c;
   border-bottom-color: #24304a;
@@ -20,7 +20,7 @@ html.dark .aside-footer {
   border-top-color: rgba(255, 255, 255, 0.08);
 }
 
-/* 面板与卡片底色 */
+/* é¢æ¿ä¸Žå¡ç‰‡åº•è‰² */
 html.dark .panel,
 html.dark .metric-card,
 html.dark .pending-card,
@@ -33,7 +33,7 @@ html.dark .login-card {
   border-color: #26324a;
 }
 
-/* 标题与数值 */
+/* æ ‡é¢˜ä¸Žæ•°å€¼ */
 html.dark .panel-title,
 html.dark .metric-value,
 html.dark .summary-value,
@@ -50,7 +50,7 @@ html.dark .status-legend-item strong {
   color: #e8edf6;
 }
 
-/* 次要说明文字 */
+/* æ¬¡è¦è¯´æ˜Žæ–‡å­— */
 html.dark .muted,
 html.dark .count,
 html.dark .metric-top,
@@ -82,7 +82,7 @@ html.dark .preview-line {
   color: #aab3c2;
 }
 
-/* 图表 */
+/* å›¾è¡¨ */
 html.dark .axis-text {
   fill: #7f8a9d;
 }
@@ -95,7 +95,7 @@ html.dark .donut::after {
   background: #151d2e;
 }
 
-/* 知识库页面 */
+/* çŸ¥è¯†åº“é¡µé¢ */
 html.dark .kb-sidebar {
   border-right-color: #24304a;
 }
@@ -115,7 +115,7 @@ html.dark .block {
   color: #c3ccdb;
 }
 
-/* 检索策略 */
+/* æ£€ç´¢ç­–ç•¥ */
 html.dark .block-list {
   border-color: #26324a;
 }
@@ -144,13 +144,13 @@ html.dark .preview-line {
   background: #1b2537;
 }
 
-/* 模型配置 */
+/* æ¨¡åž‹é…ç½® */
 html.dark .mode-glyph {
   background: #172f47;
   color: #6fb1ea;
 }
 
-/* 进度条与状态条轨道 */
+/* è¿›åº¦æ¡ä¸ŽçŠ¶æ€æ¡è½¨é“ */
 html.dark .kb-track,
 html.dark .status-bar,
 html.dark .status-track,
@@ -158,12 +158,12 @@ html.dark .progress-track {
   background: #232f44;
 }
 
-/* 登录页 */
+/* ç™»å½•é¡µ */
 html.dark .login-title {
   color: #e8edf6;
 }
 
-/* 通用表格与滚动条在暗色下的观感 */
+/* é€šç”¨è¡¨æ ¼ä¸Žæ»šåŠ¨æ¡åœ¨æš—è‰²ä¸‹çš„è§‚æ„Ÿ */
 html.dark .el-table {
   --el-table-border-color: #26324a;
   --el-table-header-bg-color: #182134;
@@ -171,7 +171,7 @@ html.dark .el-table {
   --el-table-row-hover-bg-color: #1b2537;
 }
 
-/* 用户端问答 */
+/* ç”¨æˆ·ç«¯é—®ç­” */
 html.dark .theme-fab {
   background: #1b2537;
   border-color: #2a3446;
@@ -298,7 +298,7 @@ html.dark .detail-head {
   border-bottom-color: #24304a;
 }
 
-/* 移动端 */
+/* ç§»åŠ¨ç«¯ */
 html.dark .mobile-shell {
   background: #0f1522;
 }
@@ -334,7 +334,7 @@ html.dark .notification-content {
   color: #aab3c2;
 }
 
-/* �û��� / �ƶ���֪ʶ�� */
+/* ÓÃ»§¶Ë / ÒÆ¶¯¶ËÖªÊ¶¿â */
 html.dark .kb-intro-card {
   background: linear-gradient(135deg, #16243a 0%, #141c2c 100%);
   border-color: #263a58;
@@ -475,3 +475,382 @@ html.dark .doc-preview-frame {
 html.dark .doc-preview-state {
   color: #8a94a8;
 }
+
+/* 移动端问答：顶部栏与底部输入区 */
+html.dark .mobile-chat-header {
+  background: #0f1522;
+}
+
+html.dark .chat-title {
+  color: #e8edf6;
+}
+
+html.dark .chat-icon-btn {
+  color: #c3ccdb;
+}
+
+html.dark .chat-icon-btn:active {
+  background: #1b2537;
+}
+
+html.dark .empty-title {
+  color: #e8edf6;
+}
+
+html.dark .empty-logo {
+  background: #172f47;
+  color: #7cb3e8;
+  box-shadow: none;
+}
+
+html.dark .load-earlier {
+  color: #7cb3e8;
+}
+
+html.dark .chat-input {
+  background: #0f1522;
+}
+
+html.dark .composer {
+  background: #151d2e;
+  border-color: #26324a;
+  box-shadow: none;
+}
+
+html.dark .composer .el-textarea__inner {
+  background: transparent;
+  color: #e2e8f2;
+  box-shadow: none;
+}
+
+html.dark .composer .el-textarea__inner::placeholder {
+  color: #6b7587;
+}
+
+html.dark .composer-chip {
+  background: #1b2537;
+  border-color: #2a3446;
+  color: #aab3c2;
+}
+
+html.dark .composer-chip.active {
+  background: #1d3450;
+  border-color: #3b6aa0;
+  color: #7cb3e8;
+}
+
+html.dark .composer-mic {
+  background: #1b2537;
+  border-color: #2a3446;
+  color: #7cb3e8;
+}
+
+html.dark .composer-mic:hover:not(:disabled) {
+  background: #22304a;
+}
+
+html.dark .composer-stop {
+  background: #1b2537;
+  border-color: #4a2a2a;
+  color: #f08da0;
+}
+
+html.dark .composer-send {
+  background: #1f6fd0;
+  color: #ffffff;
+}
+
+html.dark .composer-send:disabled {
+  background: #2a3446;
+  color: #6b7587;
+}
+
+/* 移动端首页 */
+html.dark .home-page {
+  background: linear-gradient(180deg, #101a2b 0%, #0f1522 42%, #0f1522 100%);
+}
+
+html.dark .top-title {
+  color: #e8edf6;
+}
+
+html.dark .menu-entry {
+  background: #151d2e;
+  border: 1px solid #24304a;
+  box-shadow: none;
+}
+
+html.dark .bar {
+  background: #c3ccdb;
+}
+
+html.dark .ask-box {
+  background: #151d2e;
+  border-color: #26324a;
+  box-shadow: none;
+}
+
+html.dark .ask-input {
+  color: #e2e8f2;
+}
+
+html.dark .ask-input::placeholder {
+  color: #6b7587;
+}
+
+html.dark .ask-send:disabled {
+  background: #2a3446;
+}
+
+html.dark .entry-icon.blue {
+  background: #172f47;
+  color: #6fb1ea;
+}
+
+html.dark .entry-icon.green {
+  background: #14301f;
+  color: #4ecb8d;
+}
+
+html.dark .entry-icon.orange {
+  background: #332413;
+  color: #e8a15c;
+}
+
+html.dark .entry-icon.purple {
+  background: #241f3d;
+  color: #a294f0;
+}
+
+html.dark .entry-icon.gray {
+  background: #1b2537;
+  color: #9aa4b5;
+}
+
+html.dark .entry-label {
+  color: #aab3c2;
+}
+
+html.dark .section-title {
+  color: #8a94a8;
+}
+
+html.dark .hot-item {
+  background: #151d2e;
+  border-color: #26324a;
+  color: #c3ccdb;
+}
+
+html.dark .hot-item:active {
+  background: #1d2c44;
+}
+
+/* 移动端账号抽屉与通知 */
+html.dark .account-drawer {
+  background: #0f1522;
+}
+
+html.dark .account-card {
+  background: #151d2e;
+  box-shadow: none;
+}
+
+html.dark .account-name {
+  color: #e8edf6;
+}
+
+html.dark .account-role {
+  color: #8a94a8;
+}
+
+html.dark .account-bell {
+  color: #aab3c2;
+}
+
+html.dark .account-menu {
+  background: #151d2e;
+}
+
+html.dark .account-menu button {
+  color: #d6ddea;
+}
+
+html.dark .account-menu button:active {
+  background: #1b2537;
+}
+
+html.dark .account-meta {
+  color: #7f8a9d;
+}
+
+html.dark .account-logout {
+  background: #151d2e;
+  border-color: #4a2a2a;
+  color: #f08da0;
+}
+
+html.dark .account-footer {
+  color: #6b7587;
+}
+
+/* 移动端反馈列表 */
+html.dark .page-title {
+  color: #e8edf6;
+}
+
+html.dark .page-sub {
+  color: #8a94a8;
+}
+
+html.dark .feedback-panel {
+  background: #151d2e;
+  border-color: #26324a;
+  box-shadow: none;
+}
+
+html.dark .feedback-card {
+  background: #151d2e;
+  border-color: #26324a;
+}
+
+html.dark .feedback-card:active {
+  background: #1b2537;
+}
+
+html.dark .fc-type {
+  color: #e8edf6;
+}
+
+html.dark .fc-desc {
+  color: #aab3c2;
+}
+
+html.dark .fc-time,
+html.dark .fc-foot {
+  color: #7f8a9d;
+}
+
+html.dark .detail-text {
+  background: #1b2537;
+  color: #c3ccdb;
+}
+
+/* 文档预览弹窗 */
+html.dark .doc-preview-meta,
+html.dark .doc-preview-toolbar,
+html.dark .doc-preview-zoombar {
+  color: #aab3c2;
+}
+
+html.dark .doc-preview-single,
+html.dark .doc-preview-continuous {
+  background: #0f1522;
+}
+
+html.dark .doc-preview-page {
+  background: #1b2537;
+}
+
+html.dark .doc-preview-text {
+  background: #1b2537;
+  color: #c3ccdb;
+}
+
+/* 引用溯源弹窗 */
+html.dark .cite-source-meta,
+html.dark .cite-page-head {
+  color: #aab3c2;
+}
+
+html.dark .cite-source-title {
+  color: #e8edf6;
+}
+
+html.dark .cite-pages {
+  background: #0f1522;
+}
+
+html.dark .cite-page {
+  background: #1b2537;
+}
+
+html.dark .cite-source-snippet {
+  background: #1b2537;
+  color: #c3ccdb;
+}
+
+html.dark .cite-source-text {
+  background: #1b2537;
+  color: #c3ccdb;
+}
+
+html.dark .cite-locate-hint {
+  background: #2a2413;
+  color: #d8b46a;
+}
+
+html.dark .cite-source-page-hint {
+  color: #8a94a8;
+}
+
+/* 更新弹窗与维护提示 */
+html.dark .update-version {
+  color: #e8edf6;
+}
+
+html.dark .update-latest {
+  color: #7cb3e8;
+}
+
+html.dark .update-changelog {
+  color: #aab3c2;
+}
+
+html.dark .maintenance-banner {
+  background: #2a2413;
+  border-bottom-color: #3a3016;
+  color: #d8b46a;
+}
+
+html.dark .maintenance-retry {
+  background: #1b2537;
+  border-color: #3a3016;
+  color: #d8b46a;
+}
+
+/* 登录页协议与提示 */
+html.dark .agreement-body {
+  color: #c3ccdb;
+}
+
+/* 移动端知识库卡片与搜索框 */
+html.dark .m-kb-card {
+  background: #151d2e;
+  border-color: #26324a;
+  box-shadow: none;
+}
+
+html.dark .m-kb-card:active {
+  background: #1b2537;
+}
+
+html.dark .m-kb-card-name {
+  color: #e8edf6;
+}
+
+html.dark .m-kb-card-desc,
+html.dark .m-kb-card-foot,
+html.dark .m-kb-card-arrow {
+  color: #8a94a8;
+}
+
+html.dark .m-kb-search .el-input__wrapper,
+html.dark .m-doc-search .el-input__wrapper {
+  background: #1b2537;
+  box-shadow: 0 0 0 1px #26324a inset;
+}
+
+html.dark .m-doc-card:active {
+  background: #1b2537;
+}
+
