@@ -1,0 +1,9 @@
+{
+  "versionCode": 13,
+  "versionName": "1.2.1",
+  "apkFile": "xiaowen.apk",
+  "downloadUrl": "/api/v1/app/download",
+  "changelog": "1. 优化深色模式：问答页顶部栏、底部输入区、首页、账号抽屉、知识库卡片与文档预览统一适配\n2. 修复更新弹窗在深色模式下的文字与配色\n3. 新增应用内检查更新，可在账号菜单手动检查",
+  "minSupportedCode": 0,
+  "publishedAt": "2026-12-11"
+}
