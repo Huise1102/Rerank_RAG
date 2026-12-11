@@ -14,7 +14,9 @@ export default defineConfig(() => {
       }
     },
     define: {
-      'import.meta.env.VITE_APP_MODE': JSON.stringify(mode)
+      'import.meta.env.VITE_APP_MODE': JSON.stringify(mode),
+      // 允许启动或构建时通过环境变量指定后端地址，便于本机前端联动云端后端
+      'import.meta.env.VITE_API_BASE_URL': JSON.stringify(process.env.VITE_API_BASE_URL || '')
     },
     server: {
       host: '0.0.0.0',
