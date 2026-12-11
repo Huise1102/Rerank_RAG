@@ -29,9 +29,9 @@ let disposed = false
 let failures = 0
 
 async function currentOrigin() {
+  if (ENV_BASE) return toOrigin(ENV_BASE)
   const stored = getStoredApiBase()
   if (stored) return toOrigin(stored)
-  if (ENV_BASE) return toOrigin(ENV_BASE)
   return toOrigin(await resolveApiBase())
 }
 
