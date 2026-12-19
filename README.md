@@ -13,7 +13,7 @@
 | **验证版（Demo）** | [`demo/`](demo/) | 聚焦验证混合检索 + Rerank 的核心链路与效果，附带完整评估体系与实验报告 | Streamlit 前端 + FastAPI 服务 |
 | **产品级系统** | [`product/`](product/) | 把验证版链路产品化：多知识库管理、文档上传入库、多轮对话、日志与可观测、深色模式 | Vue 3 + Element Plus 前端 + FastAPI 后端 |
 | **Agentic 版** | [`agent/`](agent/) | 把「怎么检索」交给 LLM 逐轮决策：意图路由、改写 query、选策略、判断证据是否足够，最多 3 轮收敛 | React 18 + Vite 前端 + FastAPI 后端 |
-| **校园落地版** | [`基于LangChain的校园RAG知识库系统/`](基于LangChain的校园RAG知识库系统/) | 面向校园制度问答的完整落地：管理端 / PC 用户端 / 移动端三端、企业微信登录、文档 ACL 与版本治理、反馈转办、缓存与运营闭环 | Vue 3 + Element Plus 前端 + FastAPI + LangChain 后端 |
+| **校园落地版** | [`基于LangChain的校园RAG知识库系统/`](基于LangChain的校园RAG知识库系统/) | 面向校园制度问答的完整落地：管理端 / PC 用户端 / 移动端三端、本地账号登录与四级角色、文档 ACL 与版本治理、反馈转办、缓存与运营闭环 | Vue 3 + Element Plus 前端 + FastAPI + LangChain 后端 |
 
 各形态的索引、数据与配置相互独立，检索链路本身完全一致；差异只在**由谁决定检索**——前两版跑固定管道，Agentic 版由 LLM 逐轮调度，校园落地版在固定管道之上补充多部门权限、文档生命周期、缓存与人工闭环。决策模型可在「云端 DeepSeek / 任意 OpenAI 兼容接口」与「本地 Ollama 中的 Qwen3」之间**热切换**（见 `agent/` 的模型配置页与校园落地版的管理端「模型配置」页，无需重启）。
 
@@ -134,7 +134,7 @@ Agentic 版复用同一链路，但把「调用时机与参数」交给 LLM：�
 - 检索：LangChain `EnsembleRetriever`（Chroma 向量 + BM25）+ `CrossEncoderReranker`，条款级结构化分块与父块回溯
 - 生成：LCEL 链 + `ChatOpenAI`，在线 API 与本地 Ollama 可在管理端热切换
 - 前端：Vue 3 + Element Plus + Pinia + Vue Router，同一工程按 `VITE_APP_MODE` 构建管理端 / PC 用户端 / 移动端
-- 治理：账号与企业微信登录、文档 ACL 与版本生命周期、反馈转办、精确/语义缓存、三轮智能问答、站内通知、运营看板、知识缺口与到期复核
+- 治理：账号体系与四级角色、文档 ACL 与版本生命周期、反馈转办、精确/语义缓存、三轮智能问答、站内通知、运营看板、知识缺口与到期复核
 - 质量：后端 73 项单元测试，覆盖权限矩阵、版本状态、条款切分、缓存隔离、智能问答轮数与看板口径
 
 ---
@@ -296,7 +296,7 @@ Agentic 版与校园落地版均已内置本地模型能力，只需本机常驻
 | hybrid（RRF 融合） | 0.2033 | 0.3957 | 0.4720 | 0.6462 | 0.5550 | 3.15 | 2.06 |
 | **hybrid_rerank（+精排）** | **0.2602** | **0.4570** | **0.5460** | **0.6825** | 0.5444 | **1.62** | 19.12 |
 
-> **混合 + Rerank 相比最佳基线**：Recall@1 `+48.1%`、Recall@3 `+30.6%`、Recall@5 `+14.2%`、MRR `+9.3%`，平均首命中名次前移 44%。代价是单题耗时 `×9.3`（CPU 精排是瓶颈，GPU 可提速 20~50 倍）。
+> **混合 + Rerank 相比最优单路召回基线（vector）**：Recall@1 `+48.1%`、Recall@3 `+30.6%`、Recall@5 `+14.2%`、MRR `+9.3%`，平均首命中名次前移 44%。相对不精排的混合检索（RRF）再提升 Recall@1 `+28.0%`；代价是单题耗时 `×9.3`（CPU 精排是瓶颈，GPU 可提速 20~50 倍），且 nDCG@5 由 `0.5550` 微降至 `0.5444`。
 
 ### 检索节省的 token
 
@@ -354,7 +354,7 @@ Agentic 版与校园落地版均已内置本地模型能力，只需本机常驻
 
 - **许可证**：本项目采用 [MIT License](https://opensource.org/licenses/MIT)，允许个人与商业用途——可自由使用、复制、修改、合并、发布、分发、再许可与销售，仅需在分发时保留版权声明与许可声明。完整条款见 [LICENSE](LICENSE)。
 - **产品级系统与 Agentic 版均为单用户无认证系统**：无登录页、无用户体系、无鉴权中间件。
-- **校园落地版提供完整账号体系**：本地账号 + 企业微信网页授权、四级角色、部门隔离、文档级 ACL 与服务端可撤销会话；企业微信未配置时仅使用本地账号。
+- **校园落地版提供完整账号体系**：本地账号密码认证、四级角色、部门隔离、文档级 ACL 与服务端可撤销会话。
 - **Agentic 版的检索决策由 LLM 完成**：每轮只调一个工具，单问题最多 3 轮且第 3 轮强制作答；检索次数用尽或工具名非法时立即强制收敛，不依赖 LLM 自觉。
 - **Agentic 版的多模态未接入**：接口保留 `image` 字段，但决策仅使用文本问题。
 - **模型缓存**：各版首次运行均需联网或已具备本地模型缓存（bge-large-zh-v1.5 与 bge-reranker-v2-m3）。
@@ -374,8 +374,8 @@ Agentic 版与校园落地版均已内置本地模型能力，只需本机常驻
 - **模型推理与检索框架**：Hugging Face 的 [transformers](https://github.com/huggingface/transformers) 与 [sentence-transformers](https://github.com/UKPLab/sentence-transformers)，[LangChain](https://github.com/langchain-ai/langchain) 及其 `langchain-community`、`langchain-chroma`、`langchain-huggingface`、`langchain-openai` 集成，[Chroma](https://github.com/chroma-core/chroma) 向量库，[rank_bm25](https://github.com/dorianbrown/rank_bm25) 与 [jieba](https://github.com/fxsjy/jieba) 中文分词。
 - **文档解析**：PDF 解析依赖 [pdfplumber](https://github.com/jsvine/pdfplumber) 与 [pypdf](https://github.com/py-pdf/pypdf)，DOCX 解析依赖 [python-docx](https://github.com/python-openxml/python-docx)。
 - **服务端基础设施**：FastAPI / Uvicorn / Pydantic、SQLAlchemy / Alembic / aiomysql、Celery、Redis、MinIO、loguru 与 prometheus-client。
-- **前端与界面**：Vue 3 + Vite + Element Plus + Pinia，React 18 + Vite + React Router + Zustand + Ant Design，以及 Streamlit。
-- **生成服务与平台能力**：DeepSeek 提供的对话模型 API，企业微信开放平台提供的网页授权与消息接口，Nginx 与 systemd 提供的部署运行时。
+- **前端与界面**：Vue 3 + Vite + Element Plus + Pinia，React 18 + Vite + React Router + Zustand（Agentic 版组件手写，未引入 UI 组件库），以及 Streamlit。
+- **生成服务与平台能力**：DeepSeek 提供的对话模型 API，Nginx 与 systemd 提供的部署运行时。
 
 同时感谢开源社区所有提交 issue、修复缺陷与撰写文档的贡献者——没有这些基础设施，本项目无法以如此小的成本把「混合检索 + Rerank」完整跑通。
 
