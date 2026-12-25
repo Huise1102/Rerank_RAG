@@ -115,10 +115,10 @@ async function probeOrigin(origin, timeout = PROBE_TIMEOUT) {
 }
 
 export function getApiBaseSync() {
-  // 启动时显式指定的后端地址优先，避免浏览器残留的本地地址覆盖云端配置
-  if (/^https?:\/\//i.test(ENV_BASE)) return ENV_BASE
+  // 用户显式保存的地址优先，便于在地址变更后无需重新打包
   const stored = getStoredApiBase()
   if (stored) return stored
+  if (/^https?:\/\//i.test(ENV_BASE)) return ENV_BASE
   const session = sessionBase()
   if (session) return session
   if (/^https?:\/\//i.test(ENV_BASE)) return ENV_BASE
@@ -157,9 +157,9 @@ export async function discoverApiBase() {
 }
 
 export async function resolveApiBase() {
-  if (/^https?:\/\//i.test(ENV_BASE)) return ENV_BASE
   const stored = getStoredApiBase()
   if (stored) return stored
+  if (/^https?:\/\//i.test(ENV_BASE)) return ENV_BASE
   const session = sessionBase()
   if (session) return session
   if (/^https?:\/\//i.test(ENV_BASE)) return ENV_BASE
