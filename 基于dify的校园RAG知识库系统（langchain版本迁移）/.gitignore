@@ -1,0 +1,14 @@
+﻿# 内部测试语料导出
+data/
+__pycache__/
+*.pyc
+
+
+.env
+backend/.venv/
+frontend/node_modules/
+frontend/dist/
+logs/
+indexes/
+storage/
+
