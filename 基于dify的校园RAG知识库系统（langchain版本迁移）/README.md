@@ -38,26 +38,46 @@ AutoDL GPU 网关（gateway.py，端口 6006）
 
 ---
 
-## 三、目录说明
+## 三、项目文件树与目录说明
 
-| 文件 / 目录 | 说明 |
-| --- | --- |
-| `backend/` | 完整校园 RAG 后端（新增 `dify_client.py`、`dify_sync_service.py`、`provider="dify"` 切换与 `test_dify_integration.py`） |
-| `frontend/` | 完整三端前端（管理端「模型配置」新增 Dify 编排卡片） |
-| `校园RAG-固定编排.yml` | Dify 快速问答 Chatflow DSL（19 节点，含 ACL 透传与 Qwen3 开思考） |
-| `校园RAG-深度问答.yml` | Dify 三轮深度问答 Chatflow DSL（36 节点，意图识别 + 多轮补检索 + 决策轨迹） |
-| `build_dsl.py` / `build_agent_dsl.py` | 两个 Dify 编排的源码级生成脚本 |
-| `gateway.py` | AutoDL 6006 端口模型与混合检索网关（含 jieba-BM25、ACL、Canonicalize/Pinpoint/MetadataBoost） |
-| `segments.py` / `load_segments.py` | 原始条款块正文导出与 1 块 = 1 分段导入 Dify |
-| `test_acl.py` / `test_agent.py` | 权限/生效期隔离验证与三轮深度问答验证脚本 |
-| `eval_dify_100.py` / `score_fair.py` / `run_qa_think.py` | 100 题批量评测与统一公平判分脚本 |
-| `遇到问题与解决方案.md` | 迁移全过程 16 个技术问题的排查与解决方案汇总 |
+```text
+基于dify的校园RAG知识库系统（langchain版本迁移）/
+├── backend/                        完整校园 RAG FastAPI 后端（含 Dify 适配层）
+│   ├── alembic/versions/           数据库迁移脚本
+│   ├── scripts/                    初始化、健康检查、冒烟测试等脚本
+│   ├── src/                        业务源码（新增 dify_client.py、dify_sync_service.py 与 provider="dify"）
+│   ├── tests/                      单元测试与 test_dify_integration.py 集成测试
+│   ├── Dockerfile                  后端容器构建文件
+│   ├── pytest.ini                  测试配置
+│   └── requirements.txt            Python 依赖清单
+├── frontend/                       完整三端前端（Vue 3，管理端新增「Dify 编排」热切换卡片）
+├── scripts/                        本地开发与运维辅助脚本
+├── docker-compose.yml              本地 MySQL 8（3308）与 Redis 7（6380）编排
+├── 校园RAG-固定编排.yml             Dify 快速问答 Chatflow DSL（19 节点，含 ACL 透传与 Qwen3 开思考）
+├── 校园RAG-深度问答.yml             Dify 三轮深度问答 Chatflow DSL（36 节点，意图识别 + 多轮补检索 + 决策轨迹）
+├── build_dsl.py                    「校园RAG-固定编排.yml」源码级生成脚本
+├── build_agent_dsl.py              「校园RAG-深度问答.yml」源码级生成脚本
+├── gateway.py                      AutoDL 6006 端口模型与混合检索网关（BM25 / RRF / ACL / Rerank）
+├── segments.py                     原始条款块正文导出脚本
+├── load_segments.py                条款块按 1 块 = 1 分段导入 Dify 知识库脚本
+├── test_acl.py                     角色权限与文档生效期隔离验证脚本
+├── test_agent.py                   三轮深度问答与决策轨迹验证脚本
+├── eval_dify_100.py                Dify 100 题批量评测脚本
+├── run_qa_think.py                 原 LangChain 链路开思考模式同口径复跑脚本
+├── score_fair.py                   统一公平判分器（对齐脱敏口径与思考模式）
+├── score_results.py                评测结果汇总与分项统计脚本
+├── 遇到问题与解决方案.md            迁移全过程 16 个技术问题的排查与解决方案汇总
+└── README.md                       本文件
+```
+
+> 仓库总览见 [主 README](../README.md)，原 LangChain 版本见 [基于 LangChain 的校园 RAG 知识库系统](../基于LangChain的校园RAG知识库系统/README.md)。
 
 ---
 
 ## 四、快速启用 Dify 模式
 
-1. 复制 `.env.example` 为 `.env`，填入 Dify 应用密钥与知识库映射（勿提交 `.env`）：
+1. 启动数据库与缓存（本机 MySQL 8 / Redis，或直接执行 `docker compose up -d` 使用 3308 / 6380 端口）。
+2. 复制 `.env.example` 为 `.env`，填入数据库连接、Dify 应用密钥与知识库映射（勿提交 `.env`）：
    ```env
    LLM_PROVIDER=dify
    DIFY_BASE_URL=http://127.0.0.1:8080
@@ -68,4 +88,4 @@ AutoDL GPU 网关（gateway.py，端口 6006）
    DIFY_GATEWAY_URL=https://<AutoDL自定义服务地址>
    DIFY_GATEWAY_KEY=<your-gateway-key>
    ```
-2. 启动后端与前端（与原系统一致），在管理端「模型配置」选择 **Dify 编排** 并点击「测试连接」验证通过即可。
+3. 启动后端与前端（与原系统一致），在管理端「模型配置」选择 **Dify 编排** 并点击「测试连接」验证通过即可。
