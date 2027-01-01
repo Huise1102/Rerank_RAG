@@ -48,3 +48,10 @@ Thumbs.db
 文档入库规范化说明.md
 内部测试开放账号信息（100）.xlsx
 docs/校问App安装操作与使用指南.docx
+
+# ===== 问答评测运行结果（体积较大，按需本地复现）=====
+测试语料/**/results_*.jsonl
+测试语料/**/scores_*.jsonl
+测试语料/**/scores_*_summary.json
+测试语料/**/retrieval_split_*.json
+
