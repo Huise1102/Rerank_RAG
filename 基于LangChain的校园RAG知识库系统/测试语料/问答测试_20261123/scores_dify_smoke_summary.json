@@ -1,0 +1,15 @@
+{
+  "n": 6,
+  "accuracy": 0.5,
+  "correct": 2,
+  "partial": 2,
+  "wrong": 2,
+  "avg_seconds": 6.04,
+  "errors": 0,
+  "by_category": {
+    "口语泛化": {
+      "n": 6,
+      "accuracy": 0.5
+    }
+  }
+}

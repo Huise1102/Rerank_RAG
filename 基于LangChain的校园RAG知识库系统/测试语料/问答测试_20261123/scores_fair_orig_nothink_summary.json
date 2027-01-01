@@ -1,0 +1,27 @@
+{
+  "tag": "fair_orig_nothink",
+  "n": 100,
+  "accuracy": 0.89,
+  "correct": 83,
+  "partial": 12,
+  "wrong": 5,
+  "avg_seconds": 2.0,
+  "by_kb": {
+    "3": 0.89,
+    "4": 0.89
+  },
+  "by_category": {
+    "口语泛化": {
+      "n": 50,
+      "accuracy": 0.87
+    },
+    "多跳推理": {
+      "n": 25,
+      "accuracy": 0.82
+    },
+    "规范表述": {
+      "n": 25,
+      "accuracy": 1.0
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "tag": "fair_dify_think",
+  "n": 100,
+  "accuracy": 0.96,
+  "correct": 95,
+  "partial": 2,
+  "wrong": 3,
+  "avg_seconds": 7.82,
+  "by_kb": {
+    "3": 0.96,
+    "4": 0.96
+  },
+  "by_category": {
+    "口语泛化": {
+      "n": 50,
+      "accuracy": 0.96
+    },
+    "多跳推理": {
+      "n": 25,
+      "accuracy": 0.92
+    },
+    "规范表述": {
+      "n": 25,
+      "accuracy": 1.0
+    }
+  }
+}

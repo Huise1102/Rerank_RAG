@@ -1,0 +1,947 @@
+version: 0.7.0
+kind: app
+app:
+  name: 校园RAG-固定编排
+  mode: advanced-chat
+  icon: 🎓
+  icon_background: '#E0F2FE'
+  icon_type: emoji
+  use_icon_as_answer_icon: false
+  description: 复现基于 LangChain 的校园 RAG 快速问答：追问改写 → 向量Top50(Dify) ‖ jieba-BM25 Top50 → RRF(k=60)取12 → [Canonicalize+Pinpoint] → bge-reranker 精排Top5 → 原提示词生成 → 引用校验/依据块/拒答。
+dependencies: []
+workflow:
+  conversation_variables: []
+  environment_variables:
+  - id: env-gw-url
+    name: GATEWAY_URL
+    value: __GATEWAY_URL__
+    value_type: string
+    description: AutoDL 模型网关地址（不含 /v1）
+  - id: env-gw-key
+    name: GATEWAY_KEY
+    value: __GATEWAY_KEY__
+    value_type: secret
+    description: 模型网关密钥
+  features:
+    file_upload:
+      enabled: false
+    opening_statement: 你好，我是校园知识库问答助手。请先选择知识库，再提问校园制度相关问题。
+    retriever_resource:
+      enabled: true
+    sensitive_word_avoidance:
+      enabled: false
+    speech_to_text:
+      enabled: false
+    suggested_questions:
+    - 学生旷课多少学时会被退学？
+    - 学业警示的条件是什么？
+    - 留学宿院奖学金的评定标准是什么？
+    suggested_questions_after_answer:
+      enabled: false
+    text_to_speech:
+      enabled: false
+      language: ''
+      voice: ''
+  graph:
+    nodes:
+    - id: start
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: start
+        title: 开始
+        variables:
+        - variable: kb
+          label: 知识库
+          type: select
+          required: true
+          options:
+          - 学生管理规定
+          - 综合类文件汇编
+          default: 学生管理规定
+        - variable: role
+          label: 用户角色
+          type: select
+          required: false
+          options:
+          - admin
+          - dept_admin
+          - staff
+          - student
+          default: admin
+        - variable: department_id
+          label: 部门ID
+          type: text-input
+          required: false
+          default: ''
+        - variable: now
+          label: 检索基准时间(可选ISO)
+          type: text-input
+          required: false
+          default: ''
+      position:
+        x: 30
+        y: 300
+      positionAbsolute:
+        x: 30
+        y: 300
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: need_rw
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 是否需要改写
+        code_language: python3
+        code: "import re\n\nMARKERS = [\"这个\", \"那个\", \"它\", \"上述\", \"前面\", \"刚才\", \"上面\", \"第三点\", \"第二条\", \"呢\", \"详细\", \"展开\", \"说说\", \"继续\", \"再说\"]\n\ndef main(query: str, dialogue_count: int) -> dict:\n    \"\"\"与 chat_service._needs_rewrite 一致：有历史且问题含指代/过短时才改写。\"\"\"\n    text = re.sub(r\"\\s+\", \"\", query or \"\")\n    need = bool(text) and int(dialogue_count or 0) > 0 and (len(text) <= 8 or any(m in text for m in MARKERS))\n    return {\"need\": \"yes\" if need else \"no\"}\n"
+        variables:
+        - variable: query
+          value_selector:
+          - sys
+          - query
+        - variable: dialogue_count
+          value_selector:
+          - sys
+          - dialogue_count
+        outputs:
+          need:
+            type: string
+            children: null
+      position:
+        x: 330
+        y: 300
+      positionAbsolute:
+        x: 330
+        y: 300
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: if_rw
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: if-else
+        title: 需要改写?
+        cases:
+        - case_id: 'true'
+          id: 'true'
+          logical_operator: and
+          conditions:
+          - id: true-c
+            varType: string
+            variable_selector:
+            - need_rw
+            - need
+            comparison_operator: is
+            value: 'yes'
+      position:
+        x: 630
+        y: 300
+      positionAbsolute:
+        x: 630
+        y: 300
+      height: 126
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: rw_llm
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: llm
+        title: 追问改写
+        model:
+          provider: langgenius/openai_api_compatible/openai_api_compatible
+          name: qwen3-30b-a3b
+          mode: chat
+          completion_params:
+            temperature: 0
+            max_tokens: 64
+        prompt_template:
+        - role: system
+          text: '你是多轮对话的问题改写器。根据最近对话，把用户最新一句改写成不依赖上下文、可以独立理解的问题。
+
+            规则：
+
+            1. 若最新一句本身完整、主题明确，原样输出，不要改写，不要扩写。
+
+            2. 若最新一句省略了指代（如「详细说说」「展开第三点」「那第二条呢」「这个怎么算」），用最近对话补全主题，改写成完整问题。
+
+            3. 若无法判断指代对象，原样输出。
+
+            4. 若最新一句含「第X点/第X条/第二点」等编号，必须先在最近一条助手回答中找到对应编号的内容，改写时带上该编号的要点，不得换成其他主题。
+
+            只输出改写后的问题，不要解释，不要加任何前缀。'
+        - role: user
+          text: '{{#sys.query#}}
+
+            /no_think'
+        context:
+          enabled: false
+          variable_selector: []
+        vision:
+          enabled: false
+        memory:
+          role_prefix:
+            user: ''
+            assistant: ''
+          window:
+            enabled: true
+            size: 2
+          query_prompt_template: ''
+      position:
+        x: 930
+        y: 180
+      positionAbsolute:
+        x: 930
+        y: 180
+      height: 98
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: rw_clean
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 改写清洗
+        code_language: python3
+        code: "import re\n\ndef main(text: str, query: str) -> dict:\n    t = re.sub(r\"<think>.*?</think>\", \"\", text or \"\", flags=re.S | re.I).strip().strip('\"“”').strip()\n    return {\"question\": (t[:200] if t else query)}\n"
+        variables:
+        - variable: text
+          value_selector:
+          - rw_llm
+          - text
+        - variable: query
+          value_selector:
+          - sys
+          - query
+        outputs:
+          question:
+            type: string
+            children: null
+      position:
+        x: 1230
+        y: 180
+      positionAbsolute:
+        x: 1230
+        y: 180
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: q_agg
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: variable-aggregator
+        title: 检索问题
+        output_type: string
+        variables:
+        - - rw_clean
+          - question
+        - - sys
+          - query
+      position:
+        x: 1530
+        y: 300
+      positionAbsolute:
+        x: 1530
+        y: 300
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: if_kb
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: if-else
+        title: 选择知识库
+        cases:
+        - case_id: 'true'
+          id: 'true'
+          logical_operator: and
+          conditions:
+          - id: true-c
+            varType: string
+            variable_selector:
+            - start
+            - kb
+            comparison_operator: is
+            value: 学生管理规定
+      position:
+        x: 2430
+        y: 300
+      positionAbsolute:
+        x: 2430
+        y: 300
+      height: 126
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: kr3
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: knowledge-retrieval
+        title: 检索·学生管理规定
+        dataset_ids:
+        - 01af9f87-574b-46fd-87f8-2b552953fdc3
+        query_variable_selector:
+        - q_agg
+        - output
+        retrieval_mode: multiple
+        multiple_retrieval_config:
+          top_k: 50
+          score_threshold: null
+          reranking_enable: false
+          reranking_mode: reranking_model
+        metadata_filtering_mode: disabled
+      position:
+        x: 2730
+        y: 180
+      positionAbsolute:
+        x: 2730
+        y: 180
+      height: 92
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: kr4
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: knowledge-retrieval
+        title: 检索·综合类文件汇编
+        dataset_ids:
+        - 142b339b-9992-442f-8ced-5e098bc866d7
+        query_variable_selector:
+        - q_agg
+        - output
+        retrieval_mode: multiple
+        multiple_retrieval_config:
+          top_k: 50
+          score_threshold: null
+          reranking_enable: false
+          reranking_mode: reranking_model
+        metadata_filtering_mode: disabled
+      position:
+        x: 2730
+        y: 420
+      positionAbsolute:
+        x: 2730
+        y: 420
+      height: 92
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: r_agg
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: variable-aggregator
+        title: 检索结果
+        output_type: array[object]
+        variables:
+        - - kr3
+          - result
+        - - kr4
+          - result
+      position:
+        x: 3030
+        y: 300
+      positionAbsolute:
+        x: 3030
+        y: 300
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: hy_body
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 混合检索请求体
+        code_language: python3
+        code: "import json\n\ndef main(query: str, kb: str, vector: list, role: str, department_id: str, now: str) -> dict:\n    texts = [str(item.get(\"content\") or \"\") for item in (vector or [])]\n    dept = int(str(department_id).strip()) if str(department_id or \"\").strip().isdigit() else None\n    payload = {\n        \"kb\": kb, \"query\": query, \"vector\": texts, \"bm25_k\": 50, \"rrf_k\": 60,\n        \"keep\": 12, \"top_n\": 5, \"post\": True,\n        \"role\": (role or \"admin\").strip() or \"admin\",\n        \"department_id\": dept,\n        \"now\": (now or \"\").strip() or None,\n    }\n    return {\"body\": json.dumps(payload, ensure_ascii=False)}\n"
+        variables:
+        - variable: query
+          value_selector:
+          - q_agg
+          - output
+        - variable: kb
+          value_selector:
+          - start
+          - kb
+        - variable: vector
+          value_selector:
+          - r_agg
+          - output
+        - variable: role
+          value_selector:
+          - start
+          - role
+        - variable: department_id
+          value_selector:
+          - start
+          - department_id
+        - variable: now
+          value_selector:
+          - start
+          - now
+        outputs:
+          body:
+            type: string
+            children: null
+      position:
+        x: 3330
+        y: 300
+      positionAbsolute:
+        x: 3330
+        y: 300
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: hybrid
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: http-request
+        title: BM25+RRF+精排(网关)
+        method: post
+        url: '{{#env.GATEWAY_URL#}}/v1/hybrid'
+        authorization:
+          type: no-auth
+          config: null
+        headers: 'Authorization:Bearer {{#env.GATEWAY_KEY#}}
+
+          Content-Type:application/json'
+        params: ''
+        body:
+          type: raw-text
+          data:
+          - id: hybrid-b
+            type: text
+            key: ''
+            value: '{{#hy_body.body#}}'
+        timeout:
+          max_connect_timeout: 10
+          max_read_timeout: 120
+          max_write_timeout: 30
+        ssl_verify: true
+        variables: []
+        retry_config:
+          retry_enabled: true
+          max_retries: 2
+          retry_interval: 500
+      position:
+        x: 3630
+        y: 300
+      positionAbsolute:
+        x: 3630
+        y: 300
+      height: 120
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: hy_pick
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 解析 Top5
+        code_language: python3
+        code: "import json\n\ndef main(resp: str) -> dict:\n    try:\n        data = json.loads(resp or \"{}\")\n    except Exception:\n        data = {}\n    return {\"result\": data.get(\"results\") or [], \"unmatched\": int(data.get(\"vector_unmatched\") or 0)}\n"
+        variables:
+        - variable: resp
+          value_selector:
+          - hybrid
+          - body
+        outputs:
+          result:
+            type: array[object]
+            children: null
+          unmatched:
+            type: number
+            children: null
+      position:
+        x: 3930
+        y: 300
+      positionAbsolute:
+        x: 3930
+        y: 300
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: fmt
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 拼接上下文与引用
+        code_language: python3
+        code: "import json\n\nCONTEXT_MAX_CHARS = 6000\n\n\ndef _meta(item: dict) -> dict:\n    m = dict(item.get(\"metadata\") or {})\n    m.update(m.get(\"doc_metadata\") or {})\n    return m\n\n\ndef _label(index: int, m: dict) -> str:\n    title = str(m.get(\"doc_title\") or m.get(\"document_name\") or \"未知文件\").strip(\"《》\")\n    parts = [f\"[{index}]《{title}》\"]\n    if m.get(\"version_label\"):\n        parts.append(f\"（{m['version_label']}）\")\n    if m.get(\"article_no\"):\n        parts.append(str(m[\"article_no\"]))\n    page = m.get(\"page\")\n    if page not in (None, \"\", \"unknown\"):\n        parts.append(f\"第 {page} 页\")\n    return \"，\".join(parts)\n\n\ndef _split(content: str) -> tuple[dict, str, str]:\n    \"\"\"分段内容格式：首行 JSON 元信息；正文；可选 ===父块=== 后接父块文本。\"\"\"\n    head, _, rest = (content or \"\").partition(\"\\n\")\n    try:\n        m = json.loads(head)\n    except Exception:\n        return {}, content or \"\", \"\"\n    body, _, parent = rest.partition(\"\\n===父块===\\n\")\n    return m, body.strip(), parent.strip()\n\n\ndef main(result: list) -> dict:\n    pieces, cites, used = [], [], 0\n    for index, item in enumerate(result or [], start=1):\n        seg_meta, snippet, parent = _split(item.get(\"content\", \"\"))\n        m = _meta(item)\n        m.update(seg_meta)\n        if parent and snippet not in parent:\n            snippet = f\"{parent}\\n{snippet}\"\n        block = f\"{_label(index, m)}\\n{snippet}\"\n        if used + len(block) > CONTEXT_MAX_CHARS:\n            break\n        pieces.append(block)\n        used += len(block)\n        cites.append({\n            \"index\": index,\n            \"doc_title\": m.get(\"doc_title\") or m.get(\"document_name\"),\n            \"doc_no\": m.get(\"doc_no\") or None,\n            \"version_label\": m.get(\"version_label\") or None,\n            \"effective_date\": m.get(\"effective_date\") or None,\n            \"article_no\": m.get(\"article_no\") or None,\n            \"page\": m.get(\"page\"),\n            \"document_id\": m.get(\"document_id\"),\n            \"score\": (item.get(\"metadata\") or {}).get(\"score\"),\n        })\n    return {\n        \"context\": \"\\n\\n\".join(pieces) if pieces else \"无可用参考资料\",\n        \"citations\": json.dumps(cites, ensure_ascii=False),\n        \"count\": len(pieces),\n    }\n"
+        variables:
+        - variable: result
+          value_selector:
+          - hy_pick
+          - result
+        outputs:
+          context:
+            type: string
+            children: null
+          citations:
+            type: string
+            children: null
+          count:
+            type: number
+            children: null
+      position:
+        x: 4230
+        y: 300
+      positionAbsolute:
+        x: 4230
+        y: 300
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: if_hit
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: if-else
+        title: 有检索结果?
+        cases:
+        - case_id: 'true'
+          id: 'true'
+          logical_operator: and
+          conditions:
+          - id: true-c
+            varType: number
+            variable_selector:
+            - fmt
+            - count
+            comparison_operator: '>'
+            value: '0'
+      position:
+        x: 4530
+        y: 300
+      positionAbsolute:
+        x: 4530
+        y: 300
+      height: 126
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: ans_refuse
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: answer
+        title: 拒答
+        answer: '根据现有知识库无法确定，本问题未找到可核验的制度依据。
+
+
+          > 未找到可核验依据，可点击「转人工」提交问题。
+
+
+          > 本回答由系统根据知识库自动生成，仅供参考，具体以正式文件为准。'
+      position:
+        x: 4830
+        y: 460
+      positionAbsolute:
+        x: 4830
+        y: 460
+      height: 104
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: gen
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: llm
+        title: 生成回答
+        model:
+          provider: langgenius/openai_api_compatible/openai_api_compatible
+          name: qwen3-30b-a3b
+          mode: chat
+          completion_params:
+            temperature: 0.1
+            max_tokens: 8000
+        prompt_template:
+        - role: system
+          text: 你是校园知识库问答助手，只能依据提供的参考资料回答问题。回答必须逐条标注引用编号，编号与参考资料序号一致，例如 [1]、[2]。回答前先通读全部参考资料：表格行、逐条说明、括号补充同样属于有效依据，不要因为结论藏在表格或说明条目中就判定为未找到。只有当所有参考资料都与问题无关时，才说明未找到依据，不得编造条款、数字或办理时限。若问题点名了书名号内的文件、附件号或表号，以该文件或该表的条款为准；其他文件里的同名条款只能作为对照，不得替代点名文件的口径。引用表格数据时先确认表名与问题对象一致，不同表的分值不可混用；涉及比例、扣减或折算时，先写出计算式再给出结果。回答使用简体中文，并用 Markdown 组织：先用一句话给出结论，再用小标题分区，依据与步骤用有序列表或表格呈现，涉及条件、材料、时限时逐条列出；引用编号紧跟在对应内容之后。不要重复问题，不要写客套话，保持结构清晰、内容简洁。当前为快速检索模式：若用户问题与校园制度无关（寒暄、问候、致谢、闲聊、询问你是谁或你能做什么等），不要依据参考资料作答，也不要寒暄，直接原样输出：根据现有知识库无法确定，本问题未找到可核验的制度依据。
+        - role: user
+          text: '参考资料：
+
+            {{#fmt.context#}}
+
+
+            用户问题：{{#q_agg.output#}}'
+        context:
+          enabled: false
+          variable_selector: []
+        vision:
+          enabled: false
+        memory:
+          role_prefix:
+            user: ''
+            assistant: ''
+          window:
+            enabled: true
+            size: 5
+          query_prompt_template: ''
+      position:
+        x: 4830
+        y: 200
+      positionAbsolute:
+        x: 4830
+        y: 200
+      height: 98
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: post
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 引用校验与依据块
+        code_language: python3
+        code: "import json, re\n\nREFUSAL = \"根据现有知识库无法确定，本问题未找到可核验的制度依据。\"\nDISCLAIMER = \"本回答由系统根据知识库自动生成，仅供参考，具体以正式文件为准。\"\nMARKER = \"**依据文档**\"\nPAT = re.compile(r\"\\[([0-9][0-9,\\s，]*)\\]\")\n\n\ndef _cited(answer: str) -> set:\n    out = set()\n    for g in PAT.findall(answer or \"\"):\n        for p in re.split(r\"[,，\\s]+\", g):\n            if p.isdigit():\n                out.add(int(p))\n    return out\n\n\ndef _line(c: dict) -> str:\n    title = str(c.get(\"doc_title\") or \"未知文件\").strip(\"《》\")\n    return (f\"《{title}》｜文号：{c.get('doc_no') or '未标注'}｜版本：{c.get('version_label') or '未标注'}\"\n            f\"｜生效日期：{c.get('effective_date') or '未标注'}\")\n\n\ndef main(text: str, citations: str) -> dict:\n    visible = re.sub(r\"<think>.*?</think>\", \"\", text or \"\", flags=re.S | re.I).strip()\n    cites = json.loads(citations or \"[]\")\n    if not visible:\n        visible = REFUSAL\n    refused = visible.startswith(REFUSAL)\n    transfer = refused or not cites\n    if not refused and cites and MARKER not in visible:\n        cited = _cited(visible)\n        sel = [c for c in cites if c.get(\"index\") in cited] or cites\n        seen, uniq = set(), []\n        for c in sel:\n            k = c.get(\"document_id\") or c.get(\"doc_title\") or c.get(\"index\")\n            if k in seen:\n                continue\n            seen.add(k)\n            uniq.append(c)\n        if uniq:\n            visible = visible.rstrip() + \"\\n\\n---\\n\\n\" + MARKER + \"\\n\\n\" + \"\\n\".join(\n                f\"{i}. {_line(c)}\" for i, c in enumerate(uniq, start=1))\n    if transfer:\n        visible += \"\\n\\n> 未找到可核验依据，可点击「转人工」提交问题。\"\n    visible += \"\\n\\n> \" + DISCLAIMER\n    return {\"answer\": visible, \"transfer_required\": \"yes\" if transfer else \"no\"}\n"
+        variables:
+        - variable: text
+          value_selector:
+          - gen
+          - text
+        - variable: citations
+          value_selector:
+          - fmt
+          - citations
+        outputs:
+          answer:
+            type: string
+            children: null
+          transfer_required:
+            type: string
+            children: null
+      position:
+        x: 5130
+        y: 200
+      positionAbsolute:
+        x: 5130
+        y: 200
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: ans
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: answer
+        title: 回复
+        answer: '{{#post.answer#}}'
+      position:
+        x: 5430
+        y: 200
+      positionAbsolute:
+        x: 5430
+        y: 200
+      height: 104
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    edges:
+    - id: start-source-need_rw-target
+      source: start
+      sourceHandle: source
+      target: need_rw
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: start
+        targetType: code
+    - id: need_rw-source-if_rw-target
+      source: need_rw
+      sourceHandle: source
+      target: if_rw
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: if-else
+    - id: if_rw-true-rw_llm-target
+      source: if_rw
+      sourceHandle: 'true'
+      target: rw_llm
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: llm
+    - id: if_rw-false-q_agg-target
+      source: if_rw
+      sourceHandle: 'false'
+      target: q_agg
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: variable-aggregator
+    - id: rw_llm-source-rw_clean-target
+      source: rw_llm
+      sourceHandle: source
+      target: rw_clean
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: llm
+        targetType: code
+    - id: rw_clean-source-q_agg-target
+      source: rw_clean
+      sourceHandle: source
+      target: q_agg
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: variable-aggregator
+    - id: q_agg-source-if_kb-target
+      source: q_agg
+      sourceHandle: source
+      target: if_kb
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: variable-aggregator
+        targetType: if-else
+    - id: if_kb-true-kr3-target
+      source: if_kb
+      sourceHandle: 'true'
+      target: kr3
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: knowledge-retrieval
+    - id: if_kb-false-kr4-target
+      source: if_kb
+      sourceHandle: 'false'
+      target: kr4
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: knowledge-retrieval
+    - id: kr3-source-r_agg-target
+      source: kr3
+      sourceHandle: source
+      target: r_agg
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: knowledge-retrieval
+        targetType: variable-aggregator
+    - id: kr4-source-r_agg-target
+      source: kr4
+      sourceHandle: source
+      target: r_agg
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: knowledge-retrieval
+        targetType: variable-aggregator
+    - id: r_agg-source-hy_body-target
+      source: r_agg
+      sourceHandle: source
+      target: hy_body
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: variable-aggregator
+        targetType: code
+    - id: hy_body-source-hybrid-target
+      source: hy_body
+      sourceHandle: source
+      target: hybrid
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: http-request
+    - id: hybrid-source-hy_pick-target
+      source: hybrid
+      sourceHandle: source
+      target: hy_pick
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: http-request
+        targetType: code
+    - id: hy_pick-source-fmt-target
+      source: hy_pick
+      sourceHandle: source
+      target: fmt
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: code
+    - id: fmt-source-if_hit-target
+      source: fmt
+      sourceHandle: source
+      target: if_hit
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: if-else
+    - id: if_hit-true-gen-target
+      source: if_hit
+      sourceHandle: 'true'
+      target: gen
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: llm
+    - id: if_hit-false-ans_refuse-target
+      source: if_hit
+      sourceHandle: 'false'
+      target: ans_refuse
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: answer
+    - id: gen-source-post-target
+      source: gen
+      sourceHandle: source
+      target: post
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: llm
+        targetType: code
+    - id: post-source-ans-target
+      source: post
+      sourceHandle: source
+      target: ans
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: answer
+    viewport:
+      x: 0
+      y: 0
+      zoom: 0.6

@@ -1,0 +1,27 @@
+{
+  "tag": "fair_deepseek_api",
+  "n": 100,
+  "accuracy": 0.96,
+  "correct": 94,
+  "partial": 4,
+  "wrong": 2,
+  "avg_seconds": 13.06,
+  "by_kb": {
+    "3": 0.98,
+    "4": 0.94
+  },
+  "by_category": {
+    "口语泛化": {
+      "n": 50,
+      "accuracy": 0.97
+    },
+    "多跳推理": {
+      "n": 25,
+      "accuracy": 0.92
+    },
+    "规范表述": {
+      "n": 25,
+      "accuracy": 0.98
+    }
+  }
+}

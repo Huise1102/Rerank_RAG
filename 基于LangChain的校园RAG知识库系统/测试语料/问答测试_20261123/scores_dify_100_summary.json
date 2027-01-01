@@ -1,0 +1,23 @@
+{
+  "n": 100,
+  "accuracy": 0.53,
+  "correct": 39,
+  "partial": 28,
+  "wrong": 33,
+  "avg_seconds": 6.73,
+  "errors": 0,
+  "by_category": {
+    "口语泛化": {
+      "n": 50,
+      "accuracy": 0.58
+    },
+    "多跳推理": {
+      "n": 25,
+      "accuracy": 0.44
+    },
+    "规范表述": {
+      "n": 25,
+      "accuracy": 0.52
+    }
+  }
+}

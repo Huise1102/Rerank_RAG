@@ -1,0 +1,1805 @@
+version: 0.7.0
+kind: app
+app:
+  name: 校园RAG-深度问答
+  mode: advanced-chat
+  icon: 🧠
+  icon_background: '#EDE9FE'
+  icon_type: emoji
+  use_icon_as_answer_icon: false
+  description: 复现基于 LangChain 的校园 RAG 三轮深度问答（Agentic）：意图识别（闲聊免检索 / KB 必检索）→ 第1轮规划与ACL混合检索 → 第2轮证据评估与补检索 → 第3轮强制基于证据作答并输出决策轨迹。
+dependencies: []
+workflow:
+  conversation_variables: []
+  environment_variables:
+  - id: env-gw-url
+    name: GATEWAY_URL
+    value: __GATEWAY_URL__
+    value_type: string
+    description: AutoDL 模型网关地址（不含 /v1）
+  - id: env-gw-key
+    name: GATEWAY_KEY
+    value: __GATEWAY_KEY__
+    value_type: secret
+    description: 模型网关密钥
+  features:
+    file_upload:
+      enabled: false
+    opening_statement: 你好，我是校园知识库深度问答助手，支持多轮检索与证据核验。
+    retriever_resource:
+      enabled: true
+    sensitive_word_avoidance:
+      enabled: false
+    speech_to_text:
+      enabled: false
+    suggested_questions:
+    - 你好，你能做什么？
+    - 学生旷课多少学时会被退学？
+    - 同时获得多项科研奖励时如何计分？
+    suggested_questions_after_answer:
+      enabled: false
+    text_to_speech:
+      enabled: false
+      language: ''
+      voice: ''
+  graph:
+    nodes:
+    - id: start
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: start
+        title: 开始
+        variables:
+        - variable: kb
+          label: 知识库
+          type: select
+          required: true
+          options:
+          - 学生管理规定
+          - 综合类文件汇编
+          default: 学生管理规定
+        - variable: role
+          label: 用户角色
+          type: select
+          required: false
+          options:
+          - admin
+          - dept_admin
+          - staff
+          - student
+          default: admin
+        - variable: department_id
+          label: 部门ID
+          type: text-input
+          required: false
+          default: ''
+        - variable: now
+          label: 检索基准时间(可选ISO)
+          type: text-input
+          required: false
+          default: ''
+      position:
+        x: 30
+        y: 300
+      positionAbsolute:
+        x: 30
+        y: 300
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: intent_llm
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: llm
+        title: 意图识别
+        model:
+          provider: langgenius/openai_api_compatible/openai_api_compatible
+          name: qwen3-30b-a3b
+          mode: chat
+          completion_params:
+            temperature: 0
+            max_tokens: 32
+        prompt_template:
+        - role: system
+          text: '你是校园知识库问答系统的意图识别器。阅读最近对话和用户最新一句，判断两个字段：
+
+            主题：assistant（询问助手本身：你是谁、你是什么模型、你有什么功能、你能做什么、怎么使用）| policy（询问校园制度内容：规定、条件、流程、时间、材料、金额、处分等）| general（寒暄、致谢、闲聊、情绪表达）
+
+            检索：yes（回答需要查制度原文）| no（不需要查询）
+
+            判断要点：
+
+            1. 出现「你/您」不等于问助手。如「你能告诉我一等奖学金条件吗」「帮我查请假流程」主题仍是 policy，检索 yes。
+
+            2. 只有问题主语是助手、且询问身份/能力/功能/用法时，主题才是 assistant，检索 no。
+
+            3. 承接上一轮制度问答的追问（如「那第二条呢」「为什么」），主题 policy，检索 yes；承接助手自我介绍或闲聊的追问（如「详细说说」），主题 assistant 或 general，检索 no。
+
+            只输出两行：主题=... 检索=...，不要解释。'
+        - role: user
+          text: '{{#sys.query#}}
+
+            /no_think'
+        context:
+          enabled: false
+          variable_selector: []
+        vision:
+          enabled: false
+        memory: &id001
+          role_prefix:
+            user: ''
+            assistant: ''
+          window:
+            enabled: true
+            size: 2
+          query_prompt_template: ''
+      position:
+        x: 330
+        y: 300
+      positionAbsolute:
+        x: 330
+        y: 300
+      height: 98
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: parse_intent
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 解析意图
+        code_language: python3
+        code: "import json, re\n\ndef main(raw: str) -> dict:\n    label = re.sub(r\"<think>.*?</think>\", \"\", raw or \"\", flags=re.S | re.I).strip()\n    subj = re.search(r\"主题\\s*[=:：]\\s*(assistant|policy|general|助手|制度|通用)\", label, re.I)\n    need = re.search(r\"检索\\s*[=:：]\\s*(yes|no|是|否)\", label, re.I)\n    if not label:\n        intent = \"kb\"\n    elif subj:\n        intent = \"kb\" if subj.group(1).lower() in (\"policy\", \"制度\") else \"chat\"\n    elif need:\n        intent = \"kb\" if need.group(1).lower() in (\"yes\", \"是\") else \"chat\"\n    elif \"CHAT\" in label.upper() or \"闲聊\" in label:\n        intent = \"chat\"\n    else:\n        intent = \"kb\"\n    trace = [{\"round\": 0, \"stage\": \"intent\", \"intent\": intent, \"raw\": label[:80]}]\n    return {\"intent\": intent, \"trace\": json.dumps(trace, ensure_ascii=False)}\n"
+        variables:
+        - variable: raw
+          value_selector:
+          - intent_llm
+          - text
+        outputs:
+          intent:
+            type: string
+            children: null
+          trace:
+            type: string
+            children: null
+      position:
+        x: 630
+        y: 300
+      positionAbsolute:
+        x: 630
+        y: 300
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: if_intent
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: if-else
+        title: 是否闲聊?
+        cases:
+        - case_id: 'true'
+          id: 'true'
+          logical_operator: and
+          conditions:
+          - id: true-c
+            varType: string
+            variable_selector:
+            - parse_intent
+            - intent
+            comparison_operator: is
+            value: chat
+      position:
+        x: 930
+        y: 300
+      positionAbsolute:
+        x: 930
+        y: 300
+      height: 126
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: chat_llm
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: llm
+        title: 直接交流回复
+        model:
+          provider: langgenius/openai_api_compatible/openai_api_compatible
+          name: qwen3-30b-a3b
+          mode: chat
+          completion_params:
+            temperature: 0.3
+            max_tokens: 600
+        prompt_template:
+        - role: system
+          text: 你是校园知识库智能问答助手，服务对象是学生和教职工。用户本轮属于寒暄、致谢或询问助手功能，请用简洁友好的简体中文直接自然回复，不要编造具体制度条款。
+        - role: user
+          text: '{{#sys.query#}}
+
+            /no_think'
+        context:
+          enabled: false
+          variable_selector: []
+        vision:
+          enabled: false
+        memory: &id002
+          role_prefix:
+            user: ''
+            assistant: ''
+          window:
+            enabled: true
+            size: 5
+          query_prompt_template: ''
+      position:
+        x: 1230
+        y: 60
+      positionAbsolute:
+        x: 1230
+        y: 60
+      height: 98
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: chat_post
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 交流后处理
+        code_language: python3
+        code: "import json, re\n\ndef main(text: str, trace: str) -> dict:\n    visible = re.sub(r\"<think>.*?</think>\", \"\", text or \"\", flags=re.S | re.I).strip()\n    tr = json.loads(trace or \"[]\")\n    tr.append({\"round\": 1, \"stage\": \"answer\", \"action\": \"direct_chat\"})\n    return {\"answer\": visible or \"你好！我是校园知识库问答助手，请问有什么校园制度问题我可以帮你查询？\",\n            \"decision_trace\": json.dumps(tr, ensure_ascii=False)}\n"
+        variables:
+        - variable: text
+          value_selector:
+          - chat_llm
+          - text
+        - variable: trace
+          value_selector:
+          - parse_intent
+          - trace
+        outputs:
+          answer:
+            type: string
+            children: null
+          decision_trace:
+            type: string
+            children: null
+      position:
+        x: 1530
+        y: 60
+      positionAbsolute:
+        x: 1530
+        y: 60
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: ans_chat
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: answer
+        title: 交流回复
+        answer: '{{#chat_post.answer#}}'
+      position:
+        x: 1830
+        y: 60
+      positionAbsolute:
+        x: 1830
+        y: 60
+      height: 104
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: r1_plan
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: llm
+        title: 第1轮·检索规划
+        model:
+          provider: langgenius/openai_api_compatible/openai_api_compatible
+          name: qwen3-30b-a3b
+          mode: chat
+          completion_params:
+            temperature: 0
+            max_tokens: 160
+        prompt_template:
+        - role: system
+          text: "你是校园知识库智能问答的第 1 轮检索规划器。本轮意图已确认为制度问答（KB），必须先检索，禁止凭记忆作答。\n请你做两件事之一，只输出一个 JSON 对象，不要输出其他内容：\n1. 绝大多数情况：把用户的口语化问题改写成规范、完整的校园制度检索词（若为追问，结合最近对话补全主题），输出：\n   {\"action\": \"retrieve\", \"query\": \"规范检索词\", \"reason\": \"不超过25字\"}\n2. 仅当问题存在严重歧义、缺少决定性前提且无法直接检索时，输出反问：\n   {\"action\": \"clarify\", \"question\": \"简明反问句\", \"reason\": \"不超过25字\"}\n"
+        - role: user
+          text: '{{#sys.query#}}
+
+            /no_think'
+        context:
+          enabled: false
+          variable_selector: []
+        vision:
+          enabled: false
+        memory: *id001
+      position:
+        x: 1230
+        y: 340
+      positionAbsolute:
+        x: 1230
+        y: 340
+      height: 98
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: r1_parse
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 解析第1轮决策
+        code_language: python3
+        code: "import json, re\n\ndef main(raw: str, orig_query: str, trace: str) -> dict:\n    clean = re.sub(r\"<think>.*?</think>\", \"\", raw or \"\", flags=re.S | re.I).strip()\n    m = re.search(r\"\\{.*\\}\", clean, re.S)\n    action, query, clarify_q, reason = \"retrieve\", orig_query, \"\", \"默认检索\"\n    if m:\n        try:\n            d = json.loads(m.group(0))\n            act = str(d.get(\"action\") or \"retrieve\").strip().lower()\n            reason = str(d.get(\"reason\") or \"\")[:60]\n            if act == \"clarify\" and str(d.get(\"question\") or \"\").strip():\n                action = \"clarify\"\n                clarify_q = str(d[\"question\"]).strip()\n            else:\n                # 强制拦截：KB 意图第 1 轮必须检索，不允许直接作答\n                action = \"retrieve\"\n                q = str(d.get(\"query\") or \"\").strip()\n                query = q[:200] if q else orig_query\n        except Exception:\n            pass\n    tr = json.loads(trace or \"[]\")\n    tr.append({\"round\": 1, \"stage\": \"plan\", \"action\": action, \"query\": query if action == \"retrieve\" else clarify_q, \"reason\": reason})\n    return {\"action\": action, \"query\": query, \"clarify_q\": clarify_q, \"trace\": json.dumps(tr, ensure_ascii=False)}\n"
+        variables:
+        - variable: raw
+          value_selector:
+          - r1_plan
+          - text
+        - variable: orig_query
+          value_selector:
+          - sys
+          - query
+        - variable: trace
+          value_selector:
+          - parse_intent
+          - trace
+        outputs:
+          action:
+            type: string
+            children: null
+          query:
+            type: string
+            children: null
+          clarify_q:
+            type: string
+            children: null
+          trace:
+            type: string
+            children: null
+      position:
+        x: 1530
+        y: 340
+      positionAbsolute:
+        x: 1530
+        y: 340
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: if_r1
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: if-else
+        title: 需要澄清?
+        cases:
+        - case_id: 'true'
+          id: 'true'
+          logical_operator: and
+          conditions:
+          - id: true-c
+            varType: string
+            variable_selector:
+            - r1_parse
+            - action
+            comparison_operator: is
+            value: clarify
+      position:
+        x: 1830
+        y: 340
+      positionAbsolute:
+        x: 1830
+        y: 340
+      height: 126
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: ans_clarify
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: answer
+        title: 澄清反问
+        answer: '{{#r1_parse.clarify_q#}}'
+      position:
+        x: 2130
+        y: 160
+      positionAbsolute:
+        x: 2130
+        y: 160
+      height: 104
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: if_kb1
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: if-else
+        title: 第1轮·选库
+        cases:
+        - case_id: 'true'
+          id: 'true'
+          logical_operator: and
+          conditions:
+          - id: true-c
+            varType: string
+            variable_selector:
+            - start
+            - kb
+            comparison_operator: is
+            value: 学生管理规定
+      position:
+        x: 2130
+        y: 380
+      positionAbsolute:
+        x: 2130
+        y: 380
+      height: 126
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: kr3_r1
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: knowledge-retrieval
+        title: 第1轮·检索学生管理规定
+        dataset_ids:
+        - 01af9f87-574b-46fd-87f8-2b552953fdc3
+        query_variable_selector:
+        - r1_parse
+        - query
+        retrieval_mode: multiple
+        multiple_retrieval_config:
+          top_k: 50
+          score_threshold: null
+          reranking_enable: false
+          reranking_mode: reranking_model
+        metadata_filtering_mode: disabled
+      position:
+        x: 2430
+        y: 280
+      positionAbsolute:
+        x: 2430
+        y: 280
+      height: 92
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: kr4_r1
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: knowledge-retrieval
+        title: 第1轮·检索综合类文件
+        dataset_ids:
+        - 142b339b-9992-442f-8ced-5e098bc866d7
+        query_variable_selector:
+        - r1_parse
+        - query
+        retrieval_mode: multiple
+        multiple_retrieval_config:
+          top_k: 50
+          score_threshold: null
+          reranking_enable: false
+          reranking_mode: reranking_model
+        metadata_filtering_mode: disabled
+      position:
+        x: 2430
+        y: 480
+      positionAbsolute:
+        x: 2430
+        y: 480
+      height: 92
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: r1_agg
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: variable-aggregator
+        title: 第1轮向量结果
+        output_type: array[object]
+        variables:
+        - - kr3_r1
+          - result
+        - - kr4_r1
+          - result
+      position:
+        x: 2730
+        y: 380
+      positionAbsolute:
+        x: 2730
+        y: 380
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: r1_hy_body
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 第1轮混合请求体
+        code_language: python3
+        code: "import json\n\ndef main(query: str, kb: str, vector: list, role: str, department_id: str, now: str) -> dict:\n    texts = [str(item.get(\"content\") or \"\") for item in (vector or [])]\n    dept = int(str(department_id).strip()) if str(department_id or \"\").strip().isdigit() else None\n    payload = {\n        \"kb\": kb, \"query\": query, \"vector\": texts, \"bm25_k\": 50, \"rrf_k\": 60,\n        \"keep\": 12, \"top_n\": 5, \"post\": True,\n        \"role\": (role or \"admin\").strip() or \"admin\",\n        \"department_id\": dept,\n        \"now\": (now or \"\").strip() or None,\n    }\n    return {\"body\": json.dumps(payload, ensure_ascii=False)}\n"
+        variables:
+        - variable: query
+          value_selector:
+          - r1_parse
+          - query
+        - variable: kb
+          value_selector:
+          - start
+          - kb
+        - variable: vector
+          value_selector:
+          - r1_agg
+          - output
+        - variable: role
+          value_selector:
+          - start
+          - role
+        - variable: department_id
+          value_selector:
+          - start
+          - department_id
+        - variable: now
+          value_selector:
+          - start
+          - now
+        outputs:
+          body:
+            type: string
+            children: null
+      position:
+        x: 3030
+        y: 380
+      positionAbsolute:
+        x: 3030
+        y: 380
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: r1_hy
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: http-request
+        title: 第1轮·BM25+RRF+精排
+        method: post
+        url: '{{#env.GATEWAY_URL#}}/v1/hybrid'
+        authorization:
+          type: no-auth
+          config: null
+        headers: 'Authorization:Bearer {{#env.GATEWAY_KEY#}}
+
+          Content-Type:application/json'
+        params: ''
+        body:
+          type: raw-text
+          data:
+          - id: r1_hy-b
+            type: text
+            key: ''
+            value: '{{#r1_hy_body.body#}}'
+        timeout:
+          max_connect_timeout: 10
+          max_read_timeout: 120
+          max_write_timeout: 30
+        ssl_verify: true
+        variables: []
+        retry_config:
+          retry_enabled: true
+          max_retries: 2
+          retry_interval: 500
+      position:
+        x: 3330
+        y: 380
+      positionAbsolute:
+        x: 3330
+        y: 380
+      height: 120
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: r1_merge
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 第1轮证据入池
+        code_language: python3
+        code: "import json\n\ndef _cid(c: str) -> str:\n    try:\n        return str(json.loads((c or \"\").split(\"\\n\", 1)[0]).get(\"chunk_id\") or \"\")\n    except Exception:\n        return \"\"\n\ndef main(resp: str, query: str, trace: str) -> dict:\n    try:\n        res = json.loads(resp or \"{}\").get(\"results\") or []\n    except Exception:\n        res = []\n    ev, seen, previews = [], set(), []\n    for item in res:\n        c = item.get(\"content\", \"\")\n        k = _cid(c) or c[:64]\n        if k in seen:\n            continue\n        seen.add(k)\n        ev.append(item)\n        body = c.partition(\"\\n\")[2].partition(\"\\n===父块===\\n\")[0].strip()\n        previews.append(f\"[{len(ev)}] {body[:280]}\")\n    tr = json.loads(trace or \"[]\")\n    tr.append({\"round\": 1, \"stage\": \"retrieve\", \"query\": query, \"hits\": len(ev)})\n    return {\n        \"evidence\": json.dumps(ev, ensure_ascii=False),\n        \"preview\": \"\\n\\n\".join(previews) if previews else \"（第 1 轮未检索到资料）\",\n        \"trace\": json.dumps(tr, ensure_ascii=False),\n    }\n"
+        variables:
+        - variable: resp
+          value_selector:
+          - r1_hy
+          - body
+        - variable: query
+          value_selector:
+          - r1_parse
+          - query
+        - variable: trace
+          value_selector:
+          - r1_parse
+          - trace
+        outputs:
+          evidence:
+            type: string
+            children: null
+          preview:
+            type: string
+            children: null
+          trace:
+            type: string
+            children: null
+      position:
+        x: 3630
+        y: 380
+      positionAbsolute:
+        x: 3630
+        y: 380
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: r2_check
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: llm
+        title: 第2轮·证据评估
+        model:
+          provider: langgenius/openai_api_compatible/openai_api_compatible
+          name: qwen3-30b-a3b
+          mode: chat
+          completion_params:
+            temperature: 0
+            max_tokens: 180
+        prompt_template:
+        - role: system
+          text: "你是校园知识库智能问答的第 2 轮证据评估器。阅读用户问题和第 1 轮检索到的资料片段，判断是否已足够完整回答问题：\n- 若资料已包含回答所需的核心条款、数字、条件或流程（特别是单跳问题），输出：\n  {\"sufficient\": true, \"next_query\": \"\", \"reason\": \"不超过25字\"}\n- 若是多跳/复合问题、或明显漏掉关键条款/表格/折算标准，需要补充检索，则给出与第 1 轮不同的新检索词，输出：\n  {\"sufficient\": false, \"next_query\": \"不同的补充检索词\", \"reason\": \"不超过25字\"}\n只输出一个 JSON 对象，不要输出其他内容。"
+        - role: user
+          text: '用户问题：{{#sys.query#}}
+
+            第1轮检索词：{{#r1_parse.query#}}
+
+
+            第1轮资料摘要：
+
+            {{#r1_merge.preview#}}
+
+            /no_think'
+        context:
+          enabled: false
+          variable_selector: []
+        vision:
+          enabled: false
+      position:
+        x: 3930
+        y: 380
+      positionAbsolute:
+        x: 3930
+        y: 380
+      height: 98
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: r2_parse
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 解析第2轮决策
+        code_language: python3
+        code: "import json, re\n\ndef main(raw: str, r1_query: str, orig_query: str, trace: str) -> dict:\n    clean = re.sub(r\"<think>.*?</think>\", \"\", raw or \"\", flags=re.S | re.I).strip()\n    m = re.search(r\"\\{.*\\}\", clean, re.S)\n    need_more, next_q, reason = \"no\", \"\", \"证据已充分\"\n    if m:\n        try:\n            d = json.loads(m.group(0))\n            suff = bool(d.get(\"sufficient\", True))\n            nq = str(d.get(\"next_query\") or \"\").strip()\n            reason = str(d.get(\"reason\") or \"\")[:60]\n            if not suff and nq and nq != r1_query:\n                need_more = \"yes\"\n                next_q = nq[:200]\n        except Exception:\n            pass\n    tr = json.loads(trace or \"[]\")\n    tr.append({\"round\": 2, \"stage\": \"check\", \"need_more\": need_more == \"yes\", \"next_query\": next_q, \"reason\": reason})\n    return {\"need_more\": need_more, \"next_query\": next_q or orig_query, \"trace\": json.dumps(tr, ensure_ascii=False)}\n"
+        variables:
+        - variable: raw
+          value_selector:
+          - r2_check
+          - text
+        - variable: r1_query
+          value_selector:
+          - r1_parse
+          - query
+        - variable: orig_query
+          value_selector:
+          - sys
+          - query
+        - variable: trace
+          value_selector:
+          - r1_merge
+          - trace
+        outputs:
+          need_more:
+            type: string
+            children: null
+          next_query:
+            type: string
+            children: null
+          trace:
+            type: string
+            children: null
+      position:
+        x: 4230
+        y: 380
+      positionAbsolute:
+        x: 4230
+        y: 380
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: if_r2
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: if-else
+        title: 需要补检索?
+        cases:
+        - case_id: 'true'
+          id: 'true'
+          logical_operator: and
+          conditions:
+          - id: true-c
+            varType: string
+            variable_selector:
+            - r2_parse
+            - need_more
+            comparison_operator: is
+            value: 'yes'
+      position:
+        x: 4530
+        y: 380
+      positionAbsolute:
+        x: 4530
+        y: 380
+      height: 126
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: if_kb2
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: if-else
+        title: 第2轮·选库
+        cases:
+        - case_id: 'true'
+          id: 'true'
+          logical_operator: and
+          conditions:
+          - id: true-c
+            varType: string
+            variable_selector:
+            - start
+            - kb
+            comparison_operator: is
+            value: 学生管理规定
+      position:
+        x: 4830
+        y: 240
+      positionAbsolute:
+        x: 4830
+        y: 240
+      height: 126
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: kr3_r2
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: knowledge-retrieval
+        title: 第2轮·检索学生管理规定
+        dataset_ids:
+        - 01af9f87-574b-46fd-87f8-2b552953fdc3
+        query_variable_selector:
+        - r2_parse
+        - next_query
+        retrieval_mode: multiple
+        multiple_retrieval_config:
+          top_k: 50
+          score_threshold: null
+          reranking_enable: false
+          reranking_mode: reranking_model
+        metadata_filtering_mode: disabled
+      position:
+        x: 5130
+        y: 140
+      positionAbsolute:
+        x: 5130
+        y: 140
+      height: 92
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: kr4_r2
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: knowledge-retrieval
+        title: 第2轮·检索综合类文件
+        dataset_ids:
+        - 142b339b-9992-442f-8ced-5e098bc866d7
+        query_variable_selector:
+        - r2_parse
+        - next_query
+        retrieval_mode: multiple
+        multiple_retrieval_config:
+          top_k: 50
+          score_threshold: null
+          reranking_enable: false
+          reranking_mode: reranking_model
+        metadata_filtering_mode: disabled
+      position:
+        x: 5130
+        y: 340
+      positionAbsolute:
+        x: 5130
+        y: 340
+      height: 92
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: r2_agg
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: variable-aggregator
+        title: 第2轮向量结果
+        output_type: array[object]
+        variables:
+        - - kr3_r2
+          - result
+        - - kr4_r2
+          - result
+      position:
+        x: 5430
+        y: 240
+      positionAbsolute:
+        x: 5430
+        y: 240
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: r2_hy_body
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 第2轮混合请求体
+        code_language: python3
+        code: "import json\n\ndef main(query: str, kb: str, vector: list, role: str, department_id: str, now: str) -> dict:\n    texts = [str(item.get(\"content\") or \"\") for item in (vector or [])]\n    dept = int(str(department_id).strip()) if str(department_id or \"\").strip().isdigit() else None\n    payload = {\n        \"kb\": kb, \"query\": query, \"vector\": texts, \"bm25_k\": 50, \"rrf_k\": 60,\n        \"keep\": 12, \"top_n\": 5, \"post\": True,\n        \"role\": (role or \"admin\").strip() or \"admin\",\n        \"department_id\": dept,\n        \"now\": (now or \"\").strip() or None,\n    }\n    return {\"body\": json.dumps(payload, ensure_ascii=False)}\n"
+        variables:
+        - variable: query
+          value_selector:
+          - r2_parse
+          - next_query
+        - variable: kb
+          value_selector:
+          - start
+          - kb
+        - variable: vector
+          value_selector:
+          - r2_agg
+          - output
+        - variable: role
+          value_selector:
+          - start
+          - role
+        - variable: department_id
+          value_selector:
+          - start
+          - department_id
+        - variable: now
+          value_selector:
+          - start
+          - now
+        outputs:
+          body:
+            type: string
+            children: null
+      position:
+        x: 5730
+        y: 240
+      positionAbsolute:
+        x: 5730
+        y: 240
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: r2_hy
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: http-request
+        title: 第2轮·BM25+RRF+精排
+        method: post
+        url: '{{#env.GATEWAY_URL#}}/v1/hybrid'
+        authorization:
+          type: no-auth
+          config: null
+        headers: 'Authorization:Bearer {{#env.GATEWAY_KEY#}}
+
+          Content-Type:application/json'
+        params: ''
+        body:
+          type: raw-text
+          data:
+          - id: r2_hy-b
+            type: text
+            key: ''
+            value: '{{#r2_hy_body.body#}}'
+        timeout:
+          max_connect_timeout: 10
+          max_read_timeout: 120
+          max_write_timeout: 30
+        ssl_verify: true
+        variables: []
+        retry_config:
+          retry_enabled: true
+          max_retries: 2
+          retry_interval: 500
+      position:
+        x: 6030
+        y: 240
+      positionAbsolute:
+        x: 6030
+        y: 240
+      height: 120
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: r2_merge
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 第2轮证据合并
+        code_language: python3
+        code: "import json\n\nMAX_EVIDENCE = 12\n\ndef _cid(c: str) -> str:\n    try:\n        return str(json.loads((c or \"\").split(\"\\n\", 1)[0]).get(\"chunk_id\") or \"\")\n    except Exception:\n        return \"\"\n\ndef main(prev_ev: str, resp: str, query: str, trace: str) -> dict:\n    ev = json.loads(prev_ev or \"[]\")\n    seen = {_cid(x.get(\"content\", \"\")) or x.get(\"content\", \"\")[:64] for x in ev}\n    try:\n        res = json.loads(resp or \"{}\").get(\"results\") or []\n    except Exception:\n        res = []\n    added = 0\n    for item in res:\n        if len(ev) >= MAX_EVIDENCE:\n            break\n        c = item.get(\"content\", \"\")\n        k = _cid(c) or c[:64]\n        if k in seen:\n            continue\n        seen.add(k)\n        ev.append(item)\n        added += 1\n    tr = json.loads(trace or \"[]\")\n    tr.append({\"round\": 2, \"stage\": \"retrieve\", \"query\": query, \"hits\": len(res), \"added\": added, \"total_evidence\": len(ev)})\n    return {\"evidence\": json.dumps(ev, ensure_ascii=False), \"trace\": json.dumps(tr, ensure_ascii=False)}\n"
+        variables:
+        - variable: prev_ev
+          value_selector:
+          - r1_merge
+          - evidence
+        - variable: resp
+          value_selector:
+          - r2_hy
+          - body
+        - variable: query
+          value_selector:
+          - r2_parse
+          - next_query
+        - variable: trace
+          value_selector:
+          - r2_parse
+          - trace
+        outputs:
+          evidence:
+            type: string
+            children: null
+          trace:
+            type: string
+            children: null
+      position:
+        x: 6330
+        y: 240
+      positionAbsolute:
+        x: 6330
+        y: 240
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: ev_agg
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: variable-aggregator
+        title: 汇总证据池
+        output_type: string
+        variables:
+        - - r2_merge
+          - evidence
+        - - r1_merge
+          - evidence
+      position:
+        x: 6630
+        y: 340
+      positionAbsolute:
+        x: 6630
+        y: 340
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: tr_agg
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: variable-aggregator
+        title: 汇总决策轨迹
+        output_type: string
+        variables:
+        - - r2_merge
+          - trace
+        - - r2_parse
+          - trace
+      position:
+        x: 6630
+        y: 480
+      positionAbsolute:
+        x: 6630
+        y: 480
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: fmt
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 拼接上下文与引用
+        code_language: python3
+        code: "import json\n\nCONTEXT_MAX_CHARS = 6000\n\n\ndef _label(index: int, m: dict) -> str:\n    title = str(m.get(\"doc_title\") or m.get(\"document_name\") or \"未知文件\").strip(\"《》\")\n    parts = [f\"[{index}]《{title}》\"]\n    if m.get(\"version_label\"):\n        parts.append(f\"（{m['version_label']}）\")\n    if m.get(\"article_no\"):\n        parts.append(str(m[\"article_no\"]))\n    page = m.get(\"page\")\n    if page not in (None, \"\", \"unknown\"):\n        parts.append(f\"第 {page} 页\")\n    return \"，\".join(parts)\n\n\ndef _split(content: str):\n    head, _, rest = (content or \"\").partition(\"\\n\")\n    try:\n        m = json.loads(head)\n    except Exception:\n        return {}, content or \"\", \"\"\n    body, _, parent = rest.partition(\"\\n===父块===\\n\")\n    return m, body.strip(), parent.strip()\n\n\ndef main(evidence_json: str) -> dict:\n    items = json.loads(evidence_json or \"[]\")\n    pieces, cites, used = [], [], 0\n    for index, item in enumerate(items, start=1):\n        m, snippet, parent = _split(item.get(\"content\", \"\"))\n        if parent and snippet not in parent:\n            snippet = f\"{parent}\\n{snippet}\"\n        block = f\"{_label(index, m)}\\n{snippet}\"\n        if used + len(block) > CONTEXT_MAX_CHARS:\n            break\n        pieces.append(block)\n        used += len(block)\n        cites.append({\n            \"index\": index,\n            \"doc_title\": m.get(\"doc_title\") or \"未知文件\",\n            \"doc_no\": m.get(\"doc_no\") or None,\n            \"version_label\": m.get(\"version_label\") or None,\n            \"effective_date\": m.get(\"effective_date\") or None,\n            \"article_no\": m.get(\"article_no\") or None,\n            \"page\": m.get(\"page\"),\n            \"document_id\": m.get(\"document_id\"),\n            \"score\": (item.get(\"metadata\") or {}).get(\"score\"),\n        })\n    return {\n        \"context\": \"\\n\\n\".join(pieces) if pieces else \"无可用参考资料\",\n        \"citations\": json.dumps(cites, ensure_ascii=False),\n        \"count\": len(pieces),\n    }\n"
+        variables:
+        - variable: evidence_json
+          value_selector:
+          - ev_agg
+          - output
+        outputs:
+          context:
+            type: string
+            children: null
+          citations:
+            type: string
+            children: null
+          count:
+            type: number
+            children: null
+      position:
+        x: 6930
+        y: 380
+      positionAbsolute:
+        x: 6930
+        y: 380
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: if_hit
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: if-else
+        title: 有检索结果?
+        cases:
+        - case_id: 'true'
+          id: 'true'
+          logical_operator: and
+          conditions:
+          - id: true-c
+            varType: number
+            variable_selector:
+            - fmt
+            - count
+            comparison_operator: '>'
+            value: '0'
+      position:
+        x: 7230
+        y: 380
+      positionAbsolute:
+        x: 7230
+        y: 380
+      height: 126
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: ans_refuse
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: answer
+        title: 拒答
+        answer: '根据现有知识库无法确定，本问题未找到可核验的制度依据。
+
+
+          > 未找到可核验依据，可点击「转人工」提交问题。
+
+
+          > 本回答由系统根据知识库自动生成，仅供参考，具体以正式文件为准。'
+      position:
+        x: 7530
+        y: 540
+      positionAbsolute:
+        x: 7530
+        y: 540
+      height: 104
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: gen
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: llm
+        title: 第3轮·生成最终回答
+        model:
+          provider: langgenius/openai_api_compatible/openai_api_compatible
+          name: qwen3-30b-a3b
+          mode: chat
+          completion_params:
+            temperature: 0.1
+            max_tokens: 8000
+        prompt_template:
+        - role: system
+          text: '你是校园知识库的智能问答助手，服务对象是学生和教职工。
+
+            本轮为最终作答轮，只能依据提供的检索证据回答，禁止凭记忆编造条款、数字或办理时限。
+
+            回答前先通读全部参考资料：表格行、逐条说明、括号补充同样属于有效依据。
+
+            只有当所有参考资料都与问题无关时，才输出：根据现有知识库无法确定，本问题未找到可核验的制度依据。
+
+            若问题点名了书名号内的文件、附件号或表号，以该文件或该表的条款为准；引用表格数据时先确认表名与问题对象一致，涉及比例、扣减或折算时先写出计算式再给出结果。
+
+            回答使用简体中文和 Markdown：先用一句话给出结论，再用小标题分区，依据与步骤用有序列表或表格呈现；引用编号必须与参考资料序号一致，例如 [1]、[2]，方括号只用于证据编号，引用条款写成「第三十八条」而非 [38]。不要重复问题，不要写客套话。'
+        - role: user
+          text: '参考资料：
+
+            {{#fmt.context#}}
+
+
+            用户问题：{{#sys.query#}}'
+        context:
+          enabled: false
+          variable_selector: []
+        vision:
+          enabled: false
+        memory: *id002
+      position:
+        x: 7530
+        y: 300
+      positionAbsolute:
+        x: 7530
+        y: 300
+      height: 98
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: post
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 引用校验与依据块
+        code_language: python3
+        code: "import json, re\n\nREFUSAL = \"根据现有知识库无法确定，本问题未找到可核验的制度依据。\"\nDISCLAIMER = \"本回答由系统根据知识库自动生成，仅供参考，具体以正式文件为准。\"\nMARKER = \"**依据文档**\"\nPAT = re.compile(r\"\\[([0-9][0-9,\\s，]*)\\]\")\n\n\ndef _cited(answer: str) -> set:\n    out = set()\n    for g in PAT.findall(answer or \"\"):\n        for p in re.split(r\"[,，\\s]+\", g):\n            if p.isdigit():\n                out.add(int(p))\n    return out\n\n\ndef _line(c: dict) -> str:\n    title = str(c.get(\"doc_title\") or \"未知文件\").strip(\"《》\")\n    return (f\"《{title}》｜文号：{c.get('doc_no') or '未标注'}｜版本：{c.get('version_label') or '未标注'}\"\n            f\"｜生效日期：{c.get('effective_date') or '未标注'}\")\n\n\ndef main(text: str, citations: str, trace: str) -> dict:\n    visible = re.sub(r\"<think>.*?</think>\", \"\", text or \"\", flags=re.S | re.I).strip()\n    cites = json.loads(citations or \"[]\")\n    tr = json.loads(trace or \"[]\")\n    if not visible:\n        visible = REFUSAL\n    refused = visible.startswith(REFUSAL)\n    transfer = refused or not cites\n    if not refused and cites and MARKER not in visible:\n        cited = _cited(visible)\n        sel = [c for c in cites if c.get(\"index\") in cited] or cites\n        seen, uniq = set(), []\n        for c in sel:\n            k = c.get(\"document_id\") or c.get(\"doc_title\") or c.get(\"index\")\n            if k in seen:\n                continue\n            seen.add(k)\n            uniq.append(c)\n        if uniq:\n            visible = visible.rstrip() + \"\\n\\n---\\n\\n\" + MARKER + \"\\n\\n\" + \"\\n\".join(\n                f\"{i}. {_line(c)}\" for i, c in enumerate(uniq, start=1))\n    if transfer:\n        visible += \"\\n\\n> 未找到可核验依据，可点击「转人工」提交问题。\"\n    visible += \"\\n\\n> \" + DISCLAIMER\n    tr.append({\"round\": 3, \"stage\": \"answer\", \"refused\": refused, \"citations\": len(cites)})\n    return {\"answer\": visible, \"transfer_required\": \"yes\" if transfer else \"no\",\n             \"decision_trace\": json.dumps(tr, ensure_ascii=False)}\n"
+        variables:
+        - variable: text
+          value_selector:
+          - gen
+          - text
+        - variable: citations
+          value_selector:
+          - fmt
+          - citations
+        - variable: trace
+          value_selector:
+          - tr_agg
+          - output
+        outputs:
+          answer:
+            type: string
+            children: null
+          transfer_required:
+            type: string
+            children: null
+          decision_trace:
+            type: string
+            children: null
+      position:
+        x: 7830
+        y: 300
+      positionAbsolute:
+        x: 7830
+        y: 300
+      height: 90
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    - id: ans
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: answer
+        title: 最终回复
+        answer: '{{#post.answer#}}'
+      position:
+        x: 8130
+        y: 300
+      positionAbsolute:
+        x: 8130
+        y: 300
+      height: 104
+      width: 244
+      sourcePosition: right
+      targetPosition: left
+      selected: false
+    edges:
+    - id: start-source-intent_llm-target
+      source: start
+      sourceHandle: source
+      target: intent_llm
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: start
+        targetType: llm
+    - id: intent_llm-source-parse_intent-target
+      source: intent_llm
+      sourceHandle: source
+      target: parse_intent
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: llm
+        targetType: code
+    - id: parse_intent-source-if_intent-target
+      source: parse_intent
+      sourceHandle: source
+      target: if_intent
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: if-else
+    - id: if_intent-true-chat_llm-target
+      source: if_intent
+      sourceHandle: 'true'
+      target: chat_llm
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: llm
+    - id: chat_llm-source-chat_post-target
+      source: chat_llm
+      sourceHandle: source
+      target: chat_post
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: llm
+        targetType: code
+    - id: chat_post-source-ans_chat-target
+      source: chat_post
+      sourceHandle: source
+      target: ans_chat
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: answer
+    - id: if_intent-false-r1_plan-target
+      source: if_intent
+      sourceHandle: 'false'
+      target: r1_plan
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: llm
+    - id: r1_plan-source-r1_parse-target
+      source: r1_plan
+      sourceHandle: source
+      target: r1_parse
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: llm
+        targetType: code
+    - id: r1_parse-source-if_r1-target
+      source: r1_parse
+      sourceHandle: source
+      target: if_r1
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: if-else
+    - id: if_r1-true-ans_clarify-target
+      source: if_r1
+      sourceHandle: 'true'
+      target: ans_clarify
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: answer
+    - id: if_r1-false-if_kb1-target
+      source: if_r1
+      sourceHandle: 'false'
+      target: if_kb1
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: if-else
+    - id: if_kb1-true-kr3_r1-target
+      source: if_kb1
+      sourceHandle: 'true'
+      target: kr3_r1
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: knowledge-retrieval
+    - id: if_kb1-false-kr4_r1-target
+      source: if_kb1
+      sourceHandle: 'false'
+      target: kr4_r1
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: knowledge-retrieval
+    - id: kr3_r1-source-r1_agg-target
+      source: kr3_r1
+      sourceHandle: source
+      target: r1_agg
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: knowledge-retrieval
+        targetType: variable-aggregator
+    - id: kr4_r1-source-r1_agg-target
+      source: kr4_r1
+      sourceHandle: source
+      target: r1_agg
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: knowledge-retrieval
+        targetType: variable-aggregator
+    - id: r1_agg-source-r1_hy_body-target
+      source: r1_agg
+      sourceHandle: source
+      target: r1_hy_body
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: variable-aggregator
+        targetType: code
+    - id: r1_hy_body-source-r1_hy-target
+      source: r1_hy_body
+      sourceHandle: source
+      target: r1_hy
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: http-request
+    - id: r1_hy-source-r1_merge-target
+      source: r1_hy
+      sourceHandle: source
+      target: r1_merge
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: http-request
+        targetType: code
+    - id: r1_merge-source-r2_check-target
+      source: r1_merge
+      sourceHandle: source
+      target: r2_check
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: llm
+    - id: r2_check-source-r2_parse-target
+      source: r2_check
+      sourceHandle: source
+      target: r2_parse
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: llm
+        targetType: code
+    - id: r2_parse-source-if_r2-target
+      source: r2_parse
+      sourceHandle: source
+      target: if_r2
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: if-else
+    - id: if_r2-true-if_kb2-target
+      source: if_r2
+      sourceHandle: 'true'
+      target: if_kb2
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: if-else
+    - id: if_kb2-true-kr3_r2-target
+      source: if_kb2
+      sourceHandle: 'true'
+      target: kr3_r2
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: knowledge-retrieval
+    - id: if_kb2-false-kr4_r2-target
+      source: if_kb2
+      sourceHandle: 'false'
+      target: kr4_r2
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: knowledge-retrieval
+    - id: kr3_r2-source-r2_agg-target
+      source: kr3_r2
+      sourceHandle: source
+      target: r2_agg
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: knowledge-retrieval
+        targetType: variable-aggregator
+    - id: kr4_r2-source-r2_agg-target
+      source: kr4_r2
+      sourceHandle: source
+      target: r2_agg
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: knowledge-retrieval
+        targetType: variable-aggregator
+    - id: r2_agg-source-r2_hy_body-target
+      source: r2_agg
+      sourceHandle: source
+      target: r2_hy_body
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: variable-aggregator
+        targetType: code
+    - id: r2_hy_body-source-r2_hy-target
+      source: r2_hy_body
+      sourceHandle: source
+      target: r2_hy
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: http-request
+    - id: r2_hy-source-r2_merge-target
+      source: r2_hy
+      sourceHandle: source
+      target: r2_merge
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: http-request
+        targetType: code
+    - id: r2_merge-source-ev_agg-target
+      source: r2_merge
+      sourceHandle: source
+      target: ev_agg
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: variable-aggregator
+    - id: r2_merge-source-tr_agg-target
+      source: r2_merge
+      sourceHandle: source
+      target: tr_agg
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: variable-aggregator
+    - id: if_r2-false-ev_agg-target
+      source: if_r2
+      sourceHandle: 'false'
+      target: ev_agg
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: variable-aggregator
+    - id: if_r2-false-tr_agg-target
+      source: if_r2
+      sourceHandle: 'false'
+      target: tr_agg
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: variable-aggregator
+    - id: ev_agg-source-fmt-target
+      source: ev_agg
+      sourceHandle: source
+      target: fmt
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: variable-aggregator
+        targetType: code
+    - id: tr_agg-source-fmt-target
+      source: tr_agg
+      sourceHandle: source
+      target: fmt
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: variable-aggregator
+        targetType: code
+    - id: fmt-source-if_hit-target
+      source: fmt
+      sourceHandle: source
+      target: if_hit
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: if-else
+    - id: if_hit-true-gen-target
+      source: if_hit
+      sourceHandle: 'true'
+      target: gen
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: llm
+    - id: if_hit-false-ans_refuse-target
+      source: if_hit
+      sourceHandle: 'false'
+      target: ans_refuse
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: answer
+    - id: gen-source-post-target
+      source: gen
+      sourceHandle: source
+      target: post
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: llm
+        targetType: code
+    - id: post-source-ans-target
+      source: post
+      sourceHandle: source
+      target: ans
+      targetHandle: target
+      type: custom
+      zIndex: 0
+      data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: answer
+    viewport:
+      x: 0
+      y: 0
+      zoom: 0.5

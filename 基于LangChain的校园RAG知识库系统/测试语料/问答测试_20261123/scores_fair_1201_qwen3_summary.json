@@ -1,0 +1,27 @@
+{
+  "tag": "fair_1201_qwen3",
+  "n": 100,
+  "accuracy": 0.86,
+  "correct": 77,
+  "partial": 18,
+  "wrong": 5,
+  "avg_seconds": 1.78,
+  "by_kb": {
+    "3": 0.78,
+    "4": 0.94
+  },
+  "by_category": {
+    "口语泛化": {
+      "n": 50,
+      "accuracy": 0.9
+    },
+    "多跳推理": {
+      "n": 25,
+      "accuracy": 0.7
+    },
+    "规范表述": {
+      "n": 25,
+      "accuracy": 0.94
+    }
+  }
+}
