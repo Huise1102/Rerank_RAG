@@ -4,9 +4,9 @@
 >
 > 核心思路：**稠密向量检索（BGE）+ BM25 稀疏检索的混合召回 → RRF 融合 → 交叉编码器精排 → LLM 生成带引用溯源的答案**。
 > 针对「用户不会用规章制度的措辞提问」这一真实痛点，重点解决**口语化提问下的召回**与**答案可溯源**两个问题。
-> 在此基础上，第三版（Agentic 版）进一步把「何时检索、怎么检索」交给 LLM 逐轮决策，探索 Agentic RAG 相对固定管道的差异；校园落地版则把固定管道推向真实校园治理场景。
+> 在此基础上，第三版（Agentic 版）进一步把「何时检索、怎么检索」交给 LLM 逐轮决策，探索 Agentic RAG 相对固定管道的差异；校园落地版把固定管道推向真实校园治理场景；Dify 迁移版则将校园落地版完整迁移至 Dify 1.19 编排平台，验证低代码工作流底座下的同口径复现能力。
 
-本仓库包含同一套检索链路的四种形态：
+本仓库包含同一套检索链路的五种形态：
 
 | 形态 | 目录 | 定位 | 技术形态 |
 | --- | --- | --- | --- |
@@ -14,8 +14,9 @@
 | **产品级系统** | [`product/`](product/) | 把验证版链路产品化：多知识库管理、文档上传入库、多轮对话、日志与可观测、深色模式 | Vue 3 + Element Plus 前端 + FastAPI 后端 |
 | **Agentic 版** | [`agent/`](agent/) | 把「怎么检索」交给 LLM 逐轮决策：意图路由、改写 query、选策略、判断证据是否足够，最多 3 轮收敛 | React 18 + Vite 前端 + FastAPI 后端 |
 | **校园落地版** | [`基于LangChain的校园RAG知识库系统/`](基于LangChain的校园RAG知识库系统/) | 面向校园制度问答的完整落地：管理端 / PC 用户端 / 移动端三端、本地账号登录与四级角色、文档 ACL 与版本治理、反馈转办、缓存与运营闭环 | Vue 3 + Element Plus 前端 + FastAPI + LangChain 后端 |
+| **校园落地版 · Dify 迁移** | [`基于dify的校园RAG知识库系统（langchain版本迁移）/`](基于dify的校园RAG知识库系统（langchain版本迁移）/) | 将校园落地版完整迁移至 Dify 1.19：保留三端前端与治理闭环，快速/深度问答对接 Dify Chatflow，文档生命周期自动同步分段与 BM25 | Vue 3 + Element Plus 前端 + FastAPI + Dify 1.19 + AutoDL GPU 网关 |
 
-各形态的索引、数据与配置相互独立，检索链路本身完全一致；差异只在**由谁决定检索**——前两版跑固定管道，Agentic 版由 LLM 逐轮调度，校园落地版在固定管道之上补充多部门权限、文档生命周期、缓存与人工闭环。决策模型可在「云端 DeepSeek / 任意 OpenAI 兼容接口」与「本地 Ollama 中的 Qwen3」之间**热切换**（见 `agent/` 的模型配置页与校园落地版的管理端「模型配置」页，无需重启）。
+各形态的索引、数据与配置相互独立，检索链路本身完全一致；差异只在**由谁决定检索与编排底座**——前两版跑固定管道，Agentic 版由 LLM 逐轮调度，校园落地版在固定管道之上补充多部门权限、文档生命周期、缓存与人工闭环，Dify 迁移版则把编排与知识库检索切换到 Dify 1.19 + 独立混合检索网关。决策模型可在「云端 DeepSeek / 任意 OpenAI 兼容接口」、「本地 Ollama 中的 Qwen3」、「云端 vLLM」与「Dify 编排」之间**热切换**（见 `agent/` 与校园落地版管理端「模型配置」页，无需重启）。
 
 ---
 
@@ -68,7 +69,7 @@ Agentic 版共五个页面：**智能问答 / 知识库 / 检索策略 / 模型�
 
 ---
 
-## 二、核心检索链路（四版一致）
+## 二、核心检索链路（五版一致）
 
 一次问答默认走完整链路，参数固定为已验证的确定性配置：
 
@@ -93,6 +94,8 @@ Agentic 版复用同一链路，但把「调用时机与参数」交给 LLM：�
 ```
 
 校园落地版用 LangChain 的 `EnsembleRetriever`（Chroma 向量 + BM25）与 `CrossEncoderReranker` 复现同一链路，并在召回前增加「角色 + 部门 + 文档版本 + 生效日期」的范围过滤，保证不同角色只能检索到有权查看且当前有效的文档。
+
+Dify 迁移版在 Dify 1.19 中以两条 Chatflow（19 节点「固定编排」+ 36 节点「三轮深度问答」）复现同一链路：由 Dify 内置 Weaviate 完成向量召回 Top-50，再调用 AutoDL GPU 网关 `/v1/hybrid` 完成 jieba-BM25 Top-50、RRF（k=60）、ACL / 生效期过滤、Canonicalize / Pinpoint 与 MetadataBoostReranker 精排至 Top-5，最终交由 vLLM（Qwen3-30B-A3B，开思考）生成带引用答案。
 
 ---
 
@@ -137,6 +140,12 @@ Agentic 版复用同一链路，但把「调用时机与参数」交给 LLM：�
 - 治理：账号体系与四级角色、文档 ACL 与版本生命周期、反馈转办、精确/语义缓存、三轮智能问答、站内通知、运营看板、知识缺口与到期复核
 - 质量：后端 73 项单元测试，覆盖权限矩阵、版本状态、条款切分、缓存隔离、智能问答轮数与看板口径
 
+### 校园落地版 · Dify 迁移（`基于dify的校园RAG知识库系统（langchain版本迁移）/`）
+
+- 编排底座：Dify 1.19（本机 WSL Docker，Weaviate 向量库），由脚本源码级生成「校园RAG-固定编排（19 节点）」与「校园RAG-深度问答（36 节点）」两条 Chatflow DSL
+- GPU 模型与检索网关：AutoDL 6006 端口 `gateway.py`（HTTPS + Bearer 鉴权），统一提供 `/v1/chat/completions`（vLLM `Qwen3-30B-A3B-GPTQ-Int4`，开思考）、`/v1/embeddings`（`bge-small-zh-v1.5`）、`/v1/rerank`（`bge-reranker-v2-m3`）与 `/v1/hybrid`（BM25 + RRF + ACL / 生效期过滤 + 精排）
+- 后端与前端：沿用校园落地版 FastAPI 后端与 Vue 3 三端前端，新增 `dify_client.py`、`dify_sync_service.py` 与管理端「Dify 编排」热切换；文档发布 / 废止 / 归档 / 回滚自动同步 Dify 分段并刷新网关 BM25 索引
+
 ---
 
 ## 四、目录结构
@@ -164,6 +173,15 @@ Agentic 版复用同一链路，但把「调用时机与参数」交给 LLM：�
 │   ├── 测试语料/         100 题问答评测集、四轮结果、评分明细与评测报告
 │   ├── 云端服务器部署测试/  云端 GPU 部署、手机端联调、100 题结果与换主机一键恢复脚本
 │   └── README.md         校园落地版详细文档
+├── 基于dify的校园RAG知识库系统（langchain版本迁移）/   校园落地版 · Dify 迁移（Vue 3 + FastAPI + Dify 1.19）
+│   ├── backend/          校园 RAG 后端（含 dify_client / dify_sync_service 与集成测试）
+│   ├── frontend/         Vue 3 三端应用（管理端新增「Dify 编排」热切换）
+│   ├── 校园RAG-固定编排.yml / 校园RAG-深度问答.yml   Dify 19 节点 / 36 节点 Chatflow DSL
+│   ├── build_dsl.py / build_agent_dsl.py            DSL 源码级生成脚本
+│   ├── gateway.py        AutoDL GPU 模型与混合检索网关（BM25 / RRF / ACL / Rerank）
+│   ├── segments.py / load_segments.py / test_*.py / eval_*.py / score_*.py   导入、验证与评测脚本
+│   ├── 遇到问题与解决方案.md   迁移过程 16 个技术问题与排查方案汇总
+│   └── README.md         Dify 迁移版详细文档
 ├── docs/                 项目规格、任务清单与界面截图（docs/images/ 为 Agentic 版，docs/images/product/ 为产品级）
 │   ├── spec.md           第三版执行规格
 │   └── tasks.md          第三版任务清单
@@ -265,6 +283,17 @@ npm run dev:mobile   # http://127.0.0.1:5176
 
 也可在项目根执行 `python start_all.py` 一键启动 Redis、后端与三端前端（MySQL 需提前启动）。详见 [校园落地版 README](基于LangChain的校园RAG知识库系统/README.md)。
 
+### 校园落地版 · Dify 迁移（`基于dify的校园RAG知识库系统（langchain版本迁移）/`）
+
+与原 LangChain 校园版目录并列、沿用同一套前后端启动方式，额外对接本机 Dify 1.19（默认 `http://127.0.0.1:8080`）与 AutoDL GPU 网关：
+
+```powershell
+cd 基于dify的校园RAG知识库系统（langchain版本迁移）
+Copy-Item .env.example .env        # 填写 DIFY_BASE_URL、DIFY_FAST_API_KEY、DIFY_DEEP_API_KEY、DIFY_DATASET_API_KEY、DIFY_KB_MAP、DIFY_GATEWAY_URL 等
+```
+
+在 Dify 导入 `校园RAG-固定编排.yml` 与 `校园RAG-深度问答.yml` 并启动前后端后，在管理端「模型配置」选择 **Dify 编排** 并点击「测试连接」验证通过即可。详见 [Dify 迁移版 README](基于dify的校园RAG知识库系统（langchain版本迁移）/README.md) 与 [遇到问题与解决方案](基于dify的校园RAG知识库系统（langchain版本迁移）/遇到问题与解决方案.md)。
+
 ### 启动本地模型（Ollama，可选）
 
 Agentic 版与校园落地版均已内置本地模型能力，只需本机常驻 `ollama serve` 并确保已 `ollama pull qwen3:8b`，然后在前端「模型配置」页切换到「本地模型」即可，无需单独部署另一套项目。
@@ -348,6 +377,20 @@ Agentic 版与校园落地版均已内置本地模型能力，只需本机常驻
 
 部署步骤、问题修复（OOM、工具调用 400、意图误判）、逐题结果、完整 HTML 报告与换主机一键恢复脚本见 [云端服务器部署测试](基于LangChain的校园RAG知识库系统/云端服务器部署测试/README.md)。
 
+### 校园落地版 Dify 迁移对比评测
+
+在同一 100 题评测集与同一公平判分器（`score_fair.py`）下，对比原 LangChain 链路与 Dify 1.19 固定编排（均接入 AutoDL `Qwen3-30B-A3B-GPTQ-Int4`，并对照 DeepSeek API 基线）：
+
+| 版本 | 总体 | KB3 | KB4 | 口语泛化 | 多跳推理 | 规范表述 | 平均耗时 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 原 LangChain 链路（Qwen3 关思考） | 89.0% | 89.0% | 89.0% | 87.0% | 82.0% | 100.0% | 2.00 s |
+| Dify 固定编排（Qwen3 关思考） | 87.0% | 87.0% | 87.0% | 91.0% | 76.0% | 90.0% | 4.10 s |
+| 原 LangChain 链路（Qwen3 开思考） | 93.5% | 96.0% | 91.0% | 93.0% | 88.0% | 100.0% | 4.28 s |
+| **Dify 固定编排（Qwen3 开思考）** | **96.0%** | **96.0%** | **96.0%** | **96.0%** | **92.0%** | **100.0%** | **7.82 s** |
+| DeepSeek API（原链路基线） | 96.0% | 98.0% | 94.0% | 97.0% | 92.0% | 98.0% | 13.06 s |
+
+> **结论**：Dify 固定编排配合 Qwen3 开思考达到 **96.0%**（KB3 / KB4 均为 96.0%、多跳 92.0%、规范 100.0%），与 DeepSeek API 原链路基线持平，较原 LangChain 链路 Qwen3 开思考（93.5%）提升 2.5 分，验证了在 Dify 编排底座上可以无损复现混合检索 + 权限过滤 + 精排链路。详细架构、DSL 生成脚本与 16 个迁移问题排查见 [Dify 迁移版 README](基于dify的校园RAG知识库系统（langchain版本迁移）/README.md)。
+
 ---
 
 ## 七、说明与限制
@@ -375,7 +418,7 @@ Agentic 版与校园落地版均已内置本地模型能力，只需本机常驻
 - **文档解析**：PDF 解析依赖 [pdfplumber](https://github.com/jsvine/pdfplumber) 与 [pypdf](https://github.com/py-pdf/pypdf)，DOCX 解析依赖 [python-docx](https://github.com/python-openxml/python-docx)。
 - **服务端基础设施**：FastAPI / Uvicorn / Pydantic、SQLAlchemy / Alembic / aiomysql、Celery、Redis、MinIO、loguru 与 prometheus-client。
 - **前端与界面**：Vue 3 + Vite + Element Plus + Pinia，React 18 + Vite + React Router + Zustand（Agentic 版组件手写，未引入 UI 组件库），以及 Streamlit。
-- **生成服务与平台能力**：DeepSeek 提供的对话模型 API，Nginx 与 systemd 提供的部署运行时。
+- **生成服务与平台能力**：DeepSeek 提供的对话模型 API，[Dify](https://github.com/langgenius/dify) 工作流编排平台，[vLLM](https://github.com/vllm-project/vllm) 推理引擎，Nginx 与 systemd 提供的部署运行时。
 
 同时感谢开源社区所有提交 issue、修复缺陷与撰写文档的贡献者——没有这些基础设施，本项目无法以如此小的成本把「混合检索 + Rerank」完整跑通。
 
